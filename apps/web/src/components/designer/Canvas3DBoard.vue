@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { Page3D } from '@web-scada/core'
+import { isGroundTile, pinGroundTileTransform } from '@web-scada/core'
 import {
   captureCameraState,
   createScene3D,
@@ -112,8 +113,8 @@ function maybePaintLastFlow(targetId: string | null | undefined) {
 
 function countSceneObjects(nodes: Page3D['objects']) {
   let total = 0
-  walkObject3dTree(nodes, () => {
-    total += 1
+  walkObject3dTree(nodes, (obj) => {
+    if (!isGroundTile(obj)) total += 1
   })
   return total
 }
@@ -625,7 +626,7 @@ async function syncSceneFromPage() {
           toMount.push({ node: obj, parentId: parent?.id ?? null })
         }
       })
-      const mountTotal = toMount.length
+      const mountTotal = toMount.filter((item) => !isGroundTile(item.node)).length
       const mountUnique = countUniqueModels(toMount.map((item) => item.node))
       if (mountTotal > 0) {
         beginSceneLoad(
@@ -1144,14 +1145,16 @@ async function initScene3D(retried = false) {
           if (obj?.locked) return
           // 松手写入后短时忽略属性面板回写，避免旧坐标把物体拽回原地（看起来像残影）
           skipSelectedVisualUntil = performance.now() + 250
-          project.updateObject3d(id, { transform })
+          project.updateObject3d(id, {
+            transform: isGroundTile(obj) ? pinGroundTileTransform(transform) : transform,
+          })
         },
         onTransformsCommit: (patches) => {
           const filtered: typeof patches = {}
           for (const [id, transform] of Object.entries(patches)) {
             const obj = findObject3dDeep(props.page.objects, id)
             if (obj?.locked) continue
-            filtered[id] = transform
+            filtered[id] = isGroundTile(obj) ? pinGroundTileTransform(transform) : transform
           }
           skipSelectedVisualUntil = performance.now() + 250
           project.commitObject3dTransforms(filtered)
@@ -1264,6 +1267,15 @@ watch(
   (pres) => {
     if (!bundle) return
     bundle.applyPresentation(pres)
+  },
+  { deep: true },
+)
+
+watch(
+  () => project.activePage3d?.ground,
+  (ground) => {
+    if (!bundle) return
+    bundle.applyPageGround(ground)
   },
   { deep: true },
 )

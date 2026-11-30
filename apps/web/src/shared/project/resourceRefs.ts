@@ -44,6 +44,16 @@ export function collectResourceRefs(doc: ProjectDocument): ResourceRefHit[] {
         })
       }
     } else {
+      if (page.ground?.textureResourceId) {
+        hits.push({
+          resourceId: page.ground.textureResourceId,
+          pageId: page.id,
+          pageName: page.name,
+          ownerId: page.id,
+          ownerName: `${page.name}/页面地面`,
+          kind: 'image',
+        })
+      }
       walkObjects(page.objects, (o) => {
         if (o.modelResourceId) {
           hits.push({
@@ -89,6 +99,16 @@ export function collectResourceRefs(doc: ProjectDocument): ResourceRefHit[] {
             pageName: page.name,
             ownerId: o.id,
             ownerName: `${o.name}/面板背景`,
+            kind: 'image',
+          })
+        }
+        if (o.ground?.textureResourceId) {
+          hits.push({
+            resourceId: o.ground.textureResourceId,
+            pageId: page.id,
+            pageName: page.name,
+            ownerId: o.id,
+            ownerName: `${o.name}/地面板块`,
             kind: 'image',
           })
         }
@@ -154,6 +174,10 @@ export function replaceResourceRefs(
         })
       }
     } else {
+      if (page.ground?.textureResourceId === fromId) {
+        page.ground = { ...page.ground, textureResourceId: toId }
+        changed += 1
+      }
       walkObjects(page.objects, (o) => {
         if (o.modelResourceId === fromId) {
           o.modelResourceId = toId
@@ -200,6 +224,10 @@ export function replaceResourceRefs(
           }
           if (mapChanged) o.material = { ...o.material, maps }
         }
+        if (o.ground?.textureResourceId === fromId) {
+          o.ground = { ...o.ground, textureResourceId: toId }
+          changed += 1
+        }
       })
     }
   }
@@ -220,6 +248,12 @@ export function clearResourceRefs(doc: ProjectDocument, resourceId: string): num
         })
       }
     } else {
+      if (page.ground?.textureResourceId === resourceId) {
+        const next = { ...page.ground }
+        delete next.textureResourceId
+        page.ground = next
+        changed += 1
+      }
       walkObjects(page.objects, (o) => {
         if (o.modelResourceId === resourceId) {
           o.modelResourceId = undefined
@@ -266,6 +300,12 @@ export function clearResourceRefs(doc: ProjectDocument, resourceId: string): num
             changed += 1
           }
           if (mapChanged) o.material = { ...o.material, maps }
+        }
+        if (o.ground?.textureResourceId === resourceId) {
+          const next = { ...o.ground }
+          delete next.textureResourceId
+          o.ground = next
+          changed += 1
         }
       })
     }

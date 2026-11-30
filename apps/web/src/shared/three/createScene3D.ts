@@ -48,13 +48,20 @@ import { SelectionBox } from 'three/examples/jsm/interactive/SelectionBox.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import type { Object3DNode, Page3D, Page3DPresentation, Transform3D } from '@web-scada/core'
 import {
+  DESIGN_GRID_Y,
+  GROUND_TILE_Y,
+  PAGE_GROUND_Y,
+  isGroundTile,
+  pinGroundTileTransform,
+  resolvePage3DGround,
+  resolvePage3DPresentation,
+  resolvePanelContentSize,
+  resolveSourceSize,
   resolveFlowAxisLocal,
   resolveFlowRibbon,
   resolveFlowSideBasis,
   resolveFlowStripe,
-  resolvePage3DPresentation,
-  resolvePanelContentSize,
-  resolveSourceSize,
+  sizeMetersFromObject3d,
 } from '@web-scada/core'
 import { isAdditivePointer, installPointerModifierTracker } from '@/shared/designer/designerHotkeys'
 import { closestEulerDegrees, roundDeg } from '@/shared/three/eulerDegrees'
@@ -62,6 +69,7 @@ import { fitCameraToBox, unionObjectBoxes } from '@/shared/three/modelFit'
 import { classifyRuntimeTap } from '@/shared/three/runtimeTapGate'
 import { disposeLoadedModelGraph, loadModelObject } from '@/shared/three/modelLoader'
 import { applyScenePresentation } from '@/shared/three/scenePresentation'
+import { applyGroundSurfaceToMesh, createGroundPlaneMesh, disposeGroundMesh } from '@/shared/three/groundSurface'
 import {
   buildObject3dPanelElement,
   disposePanelKonvaRuntime,
@@ -240,6 +248,8 @@ export interface Scene3DBundle {
   applyPageCamera: (page: Page3D) => void
   /** 应用场景观感（环境/阳光/阴影） */
   applyPresentation: (pres?: Page3D['presentation']) => void
+  /** 应用页面级地面（平面+材质，不计模型进度） */
+  applyPageGround: (ground?: Page3D['ground']) => void
   setLabelsVisible: (visible: boolean) => void
   getLabelsVisible: () => boolean
   /** 重建单个对象的跟镜头面板 DOM（属性变更后） */
@@ -377,9 +387,10 @@ function rememberedRotation(obj: Object3D): [number, number, number] {
 }
 
 function applyTransform(obj: Object3D, node: Object3DNode) {
-  const [px, py, pz] = node.transform.position
-  const [rx, ry, rz] = node.transform.rotation
-  const [sx, sy, sz] = node.transform.scale
+  const t = isGroundTile(node) ? pinGroundTileTransform(node.transform) : node.transform
+  const [px, py, pz] = t.position
+  const [rx, ry, rz] = t.rotation
+  const [sx, sy, sz] = t.scale
   obj.position.set(px, py, pz)
   // 工程模型存度；Three.js Euler 用弧度
   obj.rotation.set(MathUtils.degToRad(rx), MathUtils.degToRad(ry), MathUtils.degToRad(rz))
@@ -561,6 +572,7 @@ interface SceneLoadCursor {
 }
 
 function objectLoadKind(node: Object3DNode): string {
+  if (isGroundTile(node)) return '地面板块'
   if (node.liquid) return '液位'
   if (node.modelResourceId) return '模型'
   if (node.panel && !node.primitive) return '面板'
@@ -576,6 +588,19 @@ function countObject3dNodes(nodes: Object3DNode[]): number {
   const walk = (list: Object3DNode[]) => {
     for (const node of list) {
       total += 1
+      if (node.children?.length) walk(node.children)
+    }
+  }
+  walk(nodes)
+  return total
+}
+
+/** 加载进度分母：地面板块不是重模型，不计入「种模型」或对象就位进度。 */
+function countProgressObject3dNodes(nodes: Object3DNode[]): number {
+  let total = 0
+  const walk = (list: Object3DNode[]) => {
+    for (const node of list) {
+      if (!isGroundTile(node)) total += 1
       if (node.children?.length) walk(node.children)
     }
   }
@@ -981,9 +1006,12 @@ export function createScene3D(
       }
       gridHelper = new GridHelper(size, size, p.gridColor, p.gridDivisionColor)
       gridHelper.name = 'scada-grid'
+      gridHelper.position.y = DESIGN_GRID_Y
+      gridHelper.renderOrder = 2
       scene.add(gridHelper)
       gridSig = nextSig
     }
+    gridHelper.position.y = DESIGN_GRID_Y
     gridHelper.visible = visible
     const floorSize = size * 2
     if (shadowFloor.userData.floorSize !== floorSize) {
@@ -998,6 +1026,44 @@ export function createScene3D(
     shadowFloor,
     controls,
   })
+
+  const pageGround = createGroundPlaneMesh({ skipPick: true })
+  pageGround.name = 'scada-page-ground'
+  pageGround.visible = false
+  scene.add(pageGround)
+  let currentPageGround: Page3D['ground'] | undefined
+  let lastAppliedPresentation: Page3D['presentation'] | undefined
+
+  const syncPageGround = (ground?: Page3D['ground']) => {
+    currentPageGround = ground
+    const resolved = resolvePage3DGround(ground)
+    if (!resolved.enabled) {
+      pageGround.visible = false
+      // 关闭页面地面时，把半透明阴影接收面按当前观感还原
+      presentation.apply(lastAppliedPresentation)
+      return
+    }
+    pageGround.visible = true
+    shadowFloor.visible = false
+    applyGroundSurfaceToMesh(pageGround, ground, {
+      width: resolved.sizeX,
+      depth: resolved.sizeZ,
+      y: PAGE_GROUND_Y,
+      resolveUrl: (id) => resolveResourceUrlFn?.(id),
+      onApplied: () => invalidate(),
+    })
+    // 大地面时放宽阴影相机，避免出了网格范围就没影子
+    const cam = dir.shadow.camera
+    const need = Math.max(resolved.sizeX, resolved.sizeZ) / 2 + 4
+    if (need > Math.abs(cam.right)) {
+      cam.left = -need
+      cam.right = need
+      cam.top = need
+      cam.bottom = -need
+      cam.far = Math.max(cam.far, need * 2)
+      cam.updateProjectionMatrix()
+    }
+  }
 
   const root = new Group()
   root.name = 'scada-objects'
@@ -1180,8 +1246,20 @@ export function createScene3D(
     })
 
     // 多选：手柄在中心枢轴；单选：原生拖主物体
+    const pinSelectedGroundTiles = () => {
+      for (const id of selectedIds) {
+        const node = nodeMap.get(id)
+        const o = objectMap.get(id)
+        if (!o || !isGroundTile(node)) continue
+        o.position.y = GROUND_TILE_Y
+        o.rotation.x = 0
+        o.rotation.z = 0
+        o.scale.y = 1
+      }
+    }
     transformControls.addEventListener('objectChange', () => {
       lodDirty = true
+      if (gizmoDragging) pinSelectedGroundTiles()
       updateSelectionHelpers()
       invalidate()
       if (!gizmoDragging || !multiDragStarts) return
@@ -1225,6 +1303,7 @@ export function createScene3D(
             }
           }
         }
+        if (gizmoDragging) pinSelectedGroundTiles()
         return
       }
 
@@ -1255,6 +1334,7 @@ export function createScene3D(
           )
         }
       }
+      if (gizmoDragging) pinSelectedGroundTiles()
     })
   }
 
@@ -1812,9 +1892,10 @@ export function createScene3D(
     signal?: AbortSignal,
   ) => {
     if (isLoadCancelled(undefined, signal) || objectMap.has(node.id)) return
-    const loadIndex = cursor ? ++cursor.next : 0
+    const skipProgress = isGroundTile(node)
+    const loadIndex = cursor && !skipProgress ? ++cursor.next : 0
     let loadOk = true
-    let reportDone = Boolean(cursor?.report)
+    let reportDone = Boolean(cursor?.report) && !skipProgress
     const reportLoad = (phase: 'start' | 'done') => {
       const modelId = node.modelResourceId?.trim()
       if (modelId && cursor) cursor.uniqueSeen.add(modelId)
@@ -1830,7 +1911,7 @@ export function createScene3D(
         uniqueParsed: cursor?.uniqueSeen.size,
       })
     }
-    reportLoad('start')
+    if (!skipProgress) reportLoad('start')
     try {
     nodeMap.set(node.id, node)
     let obj: Object3D
@@ -1864,6 +1945,9 @@ export function createScene3D(
         loadOk = false
         obj = createPrimitiveMesh({ ...node, primitive: node.primitive ?? 'box' })
       }
+    } else if (isGroundTile(node)) {
+      obj = createGroundPlaneMesh()
+      obj.position.y = GROUND_TILE_Y
     } else {
       obj = createPrimitiveMesh(node)
     }
@@ -1874,6 +1958,18 @@ export function createScene3D(
     }
     obj.userData[USER_DATA_ID] = node.id
     applyTransform(obj, node)
+    if (isGroundTile(node) && (obj as Mesh).isMesh) {
+      const size = sizeMetersFromObject3d(node)
+      applyGroundSurfaceToMesh(obj as Mesh, node.ground, {
+        width: Math.max(0.2, size[0]),
+        depth: Math.max(0.2, size[2]),
+        y: GROUND_TILE_Y,
+        resolveUrl: (id) => resolveModelUrl(id) ?? resolveResourceUrlFn?.(id),
+        onApplied: () => invalidate(),
+        defaultSize: 4,
+        setScale: false,
+      })
+    }
     // 外购模型保持 frustumCulled=false（包围球不准时整模会被裁掉）
     const keepFrustumOff = Boolean(node.modelResourceId)
     obj.traverse((child) => {
@@ -1954,11 +2050,13 @@ export function createScene3D(
     selectedId = null
     selectedIds = []
     gizmoWanted = false
+    lastAppliedPresentation = page.presentation
     presentation.apply(page.presentation)
     syncGrid(page.presentation)
     applyPageCamera(page)
+    syncPageGround(page.ground)
     const cursor: SceneLoadCursor = {
-      total: countObject3dNodes(page.objects),
+      total: countProgressObject3dNodes(page.objects),
       next: 0,
       uniqueTotal: countUniqueModelResourceIds(page.objects),
       uniqueSeen: new Set<string>(),
@@ -2437,6 +2535,21 @@ export function createScene3D(
     const isModel = Boolean(visual.modelResourceId)
     const opacity = visual.style?.opacity
     applyNodeShadowFlags(obj, visual)
+
+    if (isGroundTile(visual) && (obj as Mesh).isMesh) {
+      const size = sizeMetersFromObject3d(visual)
+      applyGroundSurfaceToMesh(obj as Mesh, visual.ground, {
+        width: Math.max(0.2, size[0]),
+        depth: Math.max(0.2, size[2]),
+        y: GROUND_TILE_Y,
+        resolveUrl: (id) => resolveResourceUrlFn?.(id),
+        onApplied: () => invalidate(),
+        defaultSize: 4,
+        setScale: false,
+      })
+      invalidate()
+      return
+    }
 
     // 液位层单独处理（形状模式要改材质裁剪面，不能走通用染色分支）
     if (visual.liquid) {
@@ -3431,8 +3544,14 @@ export function createScene3D(
     getObject3D: (objectId: string) => objectMap.get(objectId),
     applyPageCamera,
     applyPresentation: (pres?: Page3D['presentation']) => {
+      lastAppliedPresentation = pres
       presentation.apply(pres)
       syncGrid(pres)
+      syncPageGround(currentPageGround)
+      invalidate()
+    },
+    applyPageGround: (ground?: Page3D['ground']) => {
+      syncPageGround(ground)
       invalidate()
     },
     setLabelsVisible,
@@ -3524,6 +3643,8 @@ export function createScene3D(
         gizmoHelper = null
       }
       clearObjects()
+      scene.remove(pageGround)
+      disposeGroundMesh(pageGround)
       if (gridHelper) {
         scene.remove(gridHelper)
         gridHelper.geometry.dispose()

@@ -1671,13 +1671,14 @@ export const useProjectStore = defineStore('project', () => {
     modelResourceId?: string
     name?: string
     panel?: true | import('@web-scada/core').Object3DPanel
+    ground?: true | import('@web-scada/core').GroundSurfaceConfig
   }) {
     const page = activePage3d.value
     if (!page) return null
     pushHistory()
     const obj = createObject3D(opts)
     // 在当前视角焦点附近落点（小范围错开），避免按对象总数往外摊到格子外
-    const y = opts?.panel ? 1.2 : opts?.primitive === 'arrow' ? 1.4 : 0.5
+    const y = opts?.ground ? 0.001 : opts?.panel ? 1.2 : opts?.primitive === 'arrow' ? 1.4 : 0.5
     const hint = spawnHint3d.value
     const focus = page.camera?.target
     const sel = selectedObject3d.value
@@ -1764,6 +1765,12 @@ export const useProjectStore = defineStore('project', () => {
       style: patch.style ? { ...prev.style, ...patch.style } : prev.style,
       // 必须用 in：显式 panel: undefined 表示关闭面板；!== undefined 会永远保留旧 panel
       panel: 'panel' in patch ? patch.panel : prev.panel,
+      ground:
+        'ground' in patch
+          ? patch.ground
+            ? { ...prev.ground, ...patch.ground }
+            : patch.ground
+          : prev.ground,
       bindings: patch.bindings ?? prev.bindings,
       animations: patch.animations ?? prev.animations,
       animationLinks: patch.animationLinks ?? prev.animationLinks,
@@ -2489,6 +2496,13 @@ function ungroupSelectedObject3ds(): string[] {
     touch()
   }
 
+  function updatePage3dGround(partial: Partial<NonNullable<Page3D['ground']>>) {
+    const page = activePage3d.value
+    if (!page) return
+    page.ground = { ...page.ground, ...partial }
+    touch()
+  }
+
   /** 属性面板 → Canvas3DBoard：捕获/恢复默认相机 */
   const scene3dCameraCmd = ref<{ type: 'capture' | 'apply'; at: number } | null>(null)
   function requestScene3dCamera(type: 'capture' | 'apply') {
@@ -3057,6 +3071,7 @@ log('script ready · ' + (context.trigger || 'try'))
     addModelObjectFromFile,
     updatePage3dCamera,
     updatePage3dPresentation,
+    updatePage3dGround,
     scene3dCameraCmd,
     requestScene3dCamera,
     getResourceUrl,

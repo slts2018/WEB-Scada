@@ -151,6 +151,24 @@ export {
   sunPositionFromAngles,
 } from './factory/page3dPresentation'
 export type { ResolvedPage3DPresentation } from './factory/page3dPresentation'
+export {
+  GROUND_PRESET_OPTIONS,
+  GROUND_PRESET_DEFAULTS,
+  DEFAULT_PAGE_GROUND_ENABLED,
+  DEFAULT_GROUND_SIZE_M,
+  DEFAULT_GROUND_TILE_SIZE_M,
+  PAGE_GROUND_Y,
+  GROUND_TILE_Y,
+  DESIGN_GRID_Y,
+  isGroundPreset,
+  resolveGroundPreset,
+  isGroundTile,
+  resolveGroundSurface,
+  resolvePage3DGround,
+  defaultGroundTileConfig,
+  pinGroundTileTransform,
+} from './factory/groundSurface'
+export type { ResolvedGroundSurface, ResolvedPage3DGround } from './factory/groundSurface'
 export { MOCK_TAG_METAS, MOCK_DEVICES, createInitialMockValues } from './mock/tags'
 export { formatBoolText } from './tag/boolText'
 export {

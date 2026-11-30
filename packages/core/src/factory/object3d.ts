@@ -1,9 +1,11 @@
 import type {
+  GroundSurfaceConfig,
   Object3DMaterial,
   Object3DNode,
   Object3DPanel,
   Transform3D,
 } from '../types/project'
+import { defaultGroundTileConfig, DEFAULT_GROUND_TILE_SIZE_M, GROUND_TILE_Y } from './groundSurface'
 import {
   DEFAULT_PANEL_CONTENT_HEIGHT,
   DEFAULT_PANEL_CONTENT_WIDTH,
@@ -62,8 +64,36 @@ export function createObject3D(
     color?: string
     /** 跟镜头 HTML 面板 */
     panel?: Object3DPanel | true
+    /** 可拼接地面板块 */
+    ground?: true | GroundSurfaceConfig
   } = {},
 ): Object3DNode {
+  if (opts.ground) {
+    const ground = opts.ground === true ? defaultGroundTileConfig() : { ...defaultGroundTileConfig(), ...opts.ground }
+    const size = DEFAULT_GROUND_TILE_SIZE_M
+    const id = `o3d_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    return {
+      id,
+      name: opts.name ?? '地面板块',
+      ground,
+      // 平面几何 1×1，scale 即世界尺寸（米），避免手柄缩放后再乘 sourceSize
+      sourceSize: [1, 1, 1],
+      sourceUnit: 'm',
+      transform: {
+        position: [...(opts.transform?.position ?? [0, GROUND_TILE_Y, 0])] as [number, number, number],
+        rotation: [...(opts.transform?.rotation ?? [0, 0, 0])] as [number, number, number],
+        scale: [...(opts.transform?.scale ?? [size, 1, size])] as [number, number, number],
+      },
+      style: { color: opts.color, opacity: 1 },
+      visible: true,
+      castShadow: false,
+      receiveShadow: true,
+      bindings: [],
+      animations: [],
+      animationLinks: [],
+      events: [],
+    }
+  }
   const withPanel = opts.panel === true || (opts.panel && typeof opts.panel === 'object')
   const panel: Object3DPanel | undefined =
     opts.panel === true

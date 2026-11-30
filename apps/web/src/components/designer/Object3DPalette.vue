@@ -64,6 +64,15 @@ function addPanel() {
   ElMessage.success('已添加跟镜头面板（属性或双击打开编辑弹窗）')
 }
 
+function addGroundTile() {
+  if (!project.activePage3d) {
+    ElMessage.warning('请先选择 3D 页面')
+    return
+  }
+  void project.addObject3d({ ground: true, name: '地面板块' })
+  ElMessage.success('已添加地面板块（可贴齐页面地面，在属性里换材质）')
+}
+
 function placeModel(resourceId: string, name?: string) {
   if (!project.activePage3d) {
     ElMessage.warning('请先选择 3D 页面')
@@ -160,6 +169,10 @@ async function onFile(e: Event) {
       <button type="button" class="item" @click="addLiquidTank">
         <span class="icon liquid-tank" />
         <span>液位罐</span>
+      </button>
+      <button type="button" class="item" @click="addGroundTile">
+        <span class="icon ground-tile" />
+        <span>地面板块</span>
       </button>
     </div>
     <div class="panel-title">模型</div>
@@ -277,6 +290,15 @@ async function onFile(e: Event) {
   border: 1px solid rgba(148, 197, 255, 0.8);
   border-radius: 6px / 8px;
 }
+
+.icon.ground-tile {
+  width: 28px;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #8a8d90 0%, #6f8f5a 50%, #3d6b86 100%);
+}
+
 
 .icon.panel {
   width: 28px;

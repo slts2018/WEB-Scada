@@ -253,6 +253,11 @@ export interface Object3DNode {
   animationLinks?: AnimationLink[]
   events: EventBinding[]
   children?: Object3DNode[]
+  /**
+   * 可拼接地面板块（平面+材质，不是 glTF 模型）。
+   * 有此字段时按地面板块渲染；旧工程无此字段则不是板块。
+   */
+  ground?: GroundSurfaceConfig
 }
 
 export interface Layer2D {
@@ -300,6 +305,10 @@ export interface Page3D {
    * 场景观感（环境/阳光/阴影等）。缺省字段用运行时默认值。
    */
   presentation?: Page3DPresentation
+  /**
+   * 页面级地面（平面+材质）。缺省或 enabled 不为 true 时不显示，兼容旧工程。
+   */
+  ground?: Page3DGround
   objects: Object3DNode[]
   scriptIds?: string[]
 }
@@ -351,6 +360,41 @@ export interface Page3DPresentation {
   cameraMaxPolarDeg?: number
   /** 左键旋转灵敏度。1 为默认，越大同样拖动转得越快 */
   cameraRotateSpeed?: number
+}
+
+/** 地面材质预设。custom 使用工程图片资源。 */
+export type GroundPreset = 'grass' | 'concrete' | 'epoxy' | 'tiles' | 'asphalt' | 'custom'
+
+/** 地面/板块共用的材质与尺寸配置 */
+export interface GroundSurfaceConfig {
+  /** 预设，默认 concrete */
+  preset?: GroundPreset
+  /** 宽（X，米）。页面地面用；板块通常用 transform / sourceSize */
+  sizeX?: number
+  /** 长（Z，米） */
+  sizeZ?: number
+  /** 纹理重复密度：每米重复次数。默认随预设 */
+  repeat?: number
+  /** 底色（环氧尤其重要） */
+  color?: string
+  /** 粗糙度 0–1，越小越反光。环氧默认较低 */
+  roughness?: number
+  /** 金属度 0–1，默认很低 */
+  metalness?: number
+  /** 清漆强度 0–1，环氧默认高，其它预设默认 0 */
+  clearcoat?: number
+  /** 清漆粗糙度 0–1，环氧默认很低 */
+  clearcoatRoughness?: number
+  /** 自定义贴图，指向工程 resources 的图片 id */
+  textureResourceId?: string
+  /** 接收阴影，默认 true */
+  receiveShadow?: boolean
+}
+
+/** 页面级地面：在 GroundSurfaceConfig 上增加开关 */
+export interface Page3DGround extends GroundSurfaceConfig {
+  /** 是否显示页面地面。缺省或 false：不显示（旧工程安全回退） */
+  enabled?: boolean
 }
 
 export type Page = Page2D | Page3D

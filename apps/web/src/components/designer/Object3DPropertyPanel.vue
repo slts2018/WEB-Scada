@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type {
   AnimationLinkFlow,
+  GroundSurfaceConfig,
   Object3DPanel,
   Page2D,
   Page3DPresentation,
@@ -11,6 +12,9 @@ import {
   animationLinkTypeLabel,
   createDefaultObject3DPanel,
   DEFAULT_PAGE3D_PRESENTATION,
+  GROUND_TILE_Y,
+  isGroundTile,
+  pinGroundTileTransform,
   DEFAULT_PANEL_CONTENT_HEIGHT,
   DEFAULT_PANEL_CONTENT_WIDTH,
   MAX_PANEL_CONTENT_SIZE,
@@ -22,6 +26,7 @@ import {
   sizeMetersFromObject3d,
 } from '@web-scada/core'
 import HelpTip from '@/components/designer/HelpTip.vue'
+import GroundSurfaceFields from '@/components/designer/GroundSurfaceFields.vue'
 import { useProjectStore } from '@/stores/project'
 
 const project = useProjectStore()
@@ -30,12 +35,16 @@ const multiCount = computed(() => project.selectedObject3dIds.length)
 const page3d = computed(() => project.activePage3d)
 const scenePres = computed(() => resolvePage3DPresentation(page3d.value?.presentation))
 /** 场景 / 对象属性分类：默认全部展开 */
-const sceneCollapse = ref<string[]>(['env', 'grid', 'sun', 'camera'])
-const objectCollapse = ref<string[]>(['basic', 'transform', 'panel', 'liquid', 'flow', 'animLink'])
+const sceneCollapse = ref<string[]>(['env', 'ground', 'grid', 'sun', 'camera'])
+const objectCollapse = ref<string[]>(['basic', 'ground', 'transform', 'panel', 'liquid', 'flow', 'animLink'])
 
 /** 纯面板：无模型，属性栏不显示旋转，缩放改控面板宽高 */
 const isPanelOnly = computed(
   () => Boolean(obj.value?.panel) && !obj.value?.modelResourceId,
+)
+const isTile = computed(() => isGroundTile(obj.value))
+const imageResources = computed(() =>
+  project.document.resources.filter((r) => r.kind === 'image' || r.kind === 'svg'),
 )
 
 const animLinks = computed(() => obj.value?.animationLinks ?? [])
@@ -113,7 +122,43 @@ function updateTransform(
   if (!obj.value) return
   const next = [...obj.value.transform[axis]] as [number, number, number]
   next[index] = value
-  patch({ transform: { ...obj.value.transform, [axis]: next } })
+  const transform = { ...obj.value.transform, [axis]: next }
+  patch({
+    transform: isGroundTile(obj.value) ? pinGroundTileTransform(transform) : transform,
+  })
+}
+
+function patchGround(next: GroundSurfaceConfig) {
+  if (!obj.value) return
+  patch({ ground: next })
+}
+
+async function uploadGroundTexture(file: File) {
+  try {
+    const res = await project.addImageResource(file)
+    const current = obj.value?.ground ?? { preset: 'custom' as const }
+    patch({ ground: { ...current, preset: 'custom', textureResourceId: res.id } })
+  } catch {
+    ElMessage.error('贴图上传失败')
+  }
+}
+
+function patchPageGround(next: GroundSurfaceConfig) {
+  project.updatePage3dGround({ ...next, enabled: page3d.value?.ground?.enabled === true })
+}
+
+async function uploadPageGroundTexture(file: File) {
+  try {
+    const res = await project.addImageResource(file)
+    project.updatePage3dGround({
+      ...(page3d.value?.ground ?? {}),
+      enabled: true,
+      preset: 'custom',
+      textureResourceId: res.id,
+    })
+  } catch {
+    ElMessage.error('贴图上传失败')
+  }
 }
 
 /**
@@ -131,13 +176,22 @@ function updateSizeMeters(index: 0 | 1 | 2, value: number) {
   const cur = sizeMetersFromObject3d(obj.value)
   const safe = Math.max(0.001, value)
   let next: [number, number, number]
+  if (isGroundTile(obj.value) && index === 1) return
   if (scaleUniform.value && cur[index] > 1e-9) {
     const factor = safe / cur[index]
-    next = [
-      Math.max(0.001, cur[0] * factor),
-      Math.max(0.001, cur[1] * factor),
-      Math.max(0.001, cur[2] * factor),
-    ]
+    if (isGroundTile(obj.value)) {
+      next = [
+        Math.max(0.001, cur[0] * factor),
+        cur[1],
+        Math.max(0.001, cur[2] * factor),
+      ]
+    } else {
+      next = [
+        Math.max(0.001, cur[0] * factor),
+        Math.max(0.001, cur[1] * factor),
+        Math.max(0.001, cur[2] * factor),
+      ]
+    }
   } else {
     next = [...cur]
     next[index] = safe
@@ -253,7 +307,7 @@ const panelSummary = computed(() => {
             锁定变换
           </el-checkbox>
         </div>
-        <template v-if="!isPanelOnly">
+        <template v-if="!isPanelOnly && !isTile">
           <div class="sub-label">
             模型外观
             <HelpTip content="颜色、金属度/粗糙度与贴图；修改后写入工程并实时预览。" />
@@ -264,20 +318,37 @@ const panelSummary = computed(() => {
         </template>
       </el-collapse-item>
 
-      <el-collapse-item title="2 · 变换" name="transform">
+      <el-collapse-item v-if="isTile" name="ground">
+        <template #title>
+          <span class="collapse-title">
+            2 · 地面材质
+            <HelpTip content="与页面地面相同的预设。用于在同一页拼接多种地面。" />
+          </span>
+        </template>
+        <GroundSurfaceFields
+          :model-value="obj.ground"
+          :image-resources="imageResources"
+          :disabled="Boolean(obj.locked)"
+          @update:model-value="patchGround"
+          @upload="uploadGroundTexture"
+        />
+      </el-collapse-item>
+
+      <el-collapse-item :title="isTile ? '3 · 变换' : '2 · 变换'" name="transform">
         <div class="sub-label">位置</div>
         <div class="xyz">
           <el-input-number
             v-for="(axis, i) in (['X', 'Y', 'Z'] as const)"
             :key="'p' + axis"
             size="small"
-            :disabled="Boolean(obj.locked)"
-            :model-value="obj.transform.position[i]"
+            :disabled="Boolean(obj.locked) || (isTile && i === 1)"
+            :model-value="isTile && i === 1 ? GROUND_TILE_Y : obj.transform.position[i]"
             :step="0.1"
             controls-position="right"
             @update:model-value="(v: number | undefined) => updateTransform('position', i as 0 | 1 | 2, Number(v) || 0)"
           />
         </div>
+        <p v-if="isTile" class="section-hint">板块贴齐页面地面，高度锁定，可绕 Y 旋转，缩放只改变长宽。</p>
         <template v-if="!isPanelOnly">
           <div class="sub-label">旋转（°）</div>
           <div class="xyz">
@@ -285,7 +356,7 @@ const panelSummary = computed(() => {
               v-for="(axis, i) in (['X', 'Y', 'Z'] as const)"
               :key="'r' + axis"
               size="small"
-              :disabled="Boolean(obj.locked)"
+              :disabled="Boolean(obj.locked) || (isTile && i !== 1)"
               :model-value="obj.transform.rotation[i]"
               :step="1"
               controls-position="right"
@@ -306,19 +377,20 @@ const panelSummary = computed(() => {
               等比锁定
             </button>
           </div>
-          <div class="xyz">
-            <el-input-number
-              v-for="(axis, i) in (['X', 'Y', 'Z'] as const)"
-              :key="'s' + axis"
-              size="small"
-              :disabled="Boolean(obj.locked)"
-              :model-value="sizeMeters[i]"
-              :step="0.001"
-              :min="0.001"
-              :precision="3"
-              controls-position="right"
-              @change="(v: number | undefined) => commitSizeMeters(i as 0 | 1 | 2, v)"
-            />
+          <div class="xyz" :class="{ 'panel-size': isTile }">
+            <label v-for="(axis, i) in (isTile ? (['宽 X', '长 Z'] as const) : (['X', 'Y', 'Z'] as const))" :key="'s' + axis">
+              <span v-if="isTile">{{ axis }}</span>
+              <el-input-number
+                size="small"
+                :disabled="Boolean(obj.locked)"
+                :model-value="sizeMeters[isTile ? (i === 0 ? 0 : 2) : i]"
+                :step="0.001"
+                :min="0.001"
+                :precision="3"
+                controls-position="right"
+                @change="(v: number | undefined) => commitSizeMeters((isTile ? (i === 0 ? 0 : 2) : i) as 0 | 1 | 2, v)"
+              />
+            </label>
           </div>
         </template>
         <template v-else>
@@ -383,7 +455,7 @@ const panelSummary = computed(() => {
       </el-collapse-item>
 
       <el-collapse-item
-        v-if="!isPanelOnly"
+        v-if="!isPanelOnly && !isTile"
         name="liquid"
       >
         <template #title>
@@ -423,7 +495,7 @@ const panelSummary = computed(() => {
       </el-collapse-item>
 
       <el-collapse-item
-        v-if="!isPanelOnly"
+        v-if="!isPanelOnly && !isTile"
         name="flow"
       >
         <template #title>
@@ -570,11 +642,30 @@ const panelSummary = computed(() => {
         </label>
       </el-collapse-item>
 
+      <el-collapse-item name="ground">
+        <template #title>
+          <span class="collapse-title">
+            2 · 地面
+            <HelpTip content="页面级地面是一张平面加材质，不是模型，不计入模型加载进度。默认关闭，以免旧工程或新页面被突然铺满。" />
+          </span>
+        </template>
+        <GroundSurfaceFields
+          show-enabled
+          show-size
+          :enabled="page3d?.ground?.enabled === true"
+          :model-value="page3d?.ground"
+          :image-resources="imageResources"
+          @update:enabled="(v: boolean) => project.updatePage3dGround({ enabled: v })"
+          @update:model-value="patchPageGround"
+          @upload="uploadPageGroundTexture"
+        />
+      </el-collapse-item>
+
       <el-collapse-item name="grid">
         <template #title>
           <span class="collapse-title">
-            2 · 网格地面
-            <HelpTip content="辅助网格与地面阴影接收面" />
+            3 · 网格
+            <HelpTip content="辅助网格叠在地面之上，不挡住点选设备。半透明阴影接收面在未开启地面时使用。" />
           </span>
         </template>
         <label class="row">
@@ -621,12 +712,16 @@ const panelSummary = computed(() => {
           </label>
         </div>
         <label class="row">
-          <span>地面不透明度</span>
+          <span>
+            地面不透明度
+            <HelpTip content="未开启页面地面时，半透明阴影接收面的透明度。开启页面地面后由地面材质接收阴影，此项不生效。" />
+          </span>
           <el-slider
             class="scene-slider"
             :min="0"
             :max="1"
             :step="0.01"
+            :disabled="page3d?.ground?.enabled === true"
             :model-value="scenePres.groundOpacity"
             @update:model-value="(v: number | number[]) => patchPresentation({ groundOpacity: Number(v) })"
           />
@@ -635,6 +730,7 @@ const panelSummary = computed(() => {
             :min="0"
             :max="1"
             :step="0.01"
+            :disabled="page3d?.ground?.enabled === true"
             controls-position="right"
             :model-value="scenePres.groundOpacity"
             @update:model-value="(v: number | undefined) => patchPresentation({ groundOpacity: Number(v) || 0 })"
@@ -645,7 +741,7 @@ const panelSummary = computed(() => {
       <el-collapse-item name="sun">
         <template #title>
           <span class="collapse-title">
-            3 · 阳光与阴影
+            4 · 阳光与阴影
             <HelpTip content="平行光方向、亮度与阴影质量" />
           </span>
         </template>
@@ -762,7 +858,7 @@ const panelSummary = computed(() => {
       <el-collapse-item name="camera">
         <template #title>
           <span class="collapse-title">
-            4 · 相机
+            5 · 相机
             <HelpTip content="默认视角与运行时操作限位" />
           </span>
         </template>
