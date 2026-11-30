@@ -31,16 +31,18 @@ export const GROUND_PRESET_DEFAULTS: Record<
 > = {
   grass: {
     color: '#4d7a3e',
-    repeat: 0.4,
-    roughness: 0.92,
+    // 一张程序贴图约覆盖 2 米：40 m 地面约 20 次重复，4 m 板块约 2 次，能看出草丛
+    repeat: 0.5,
+    roughness: 0.95,
     metalness: 0,
     clearcoat: 0,
     clearcoatRoughness: 1,
   },
   concrete: {
-    color: '#8a8d90',
-    repeat: 0.35,
-    roughness: 0.82,
+    color: '#9a9b98',
+    // 一张约 2.2 米，骨料在 4 m 板块和 40 m 地面上都清晰
+    repeat: 0.45,
+    roughness: 0.86,
     metalness: 0.02,
     clearcoat: 0,
     clearcoatRoughness: 1,
@@ -48,24 +50,26 @@ export const GROUND_PRESET_DEFAULTS: Record<
   // 环氧：可调颜色 + 明显清漆反光，这是「像不像」的关键
   epoxy: {
     color: '#3d6b86',
-    repeat: 0.15,
-    roughness: 0.16,
-    metalness: 0.04,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.08,
+    // 大尺度轻微色晕，避免看成水泥噪点
+    repeat: 0.12,
+    roughness: 0.1,
+    metalness: 0.06,
+    clearcoat: 1,
+    clearcoatRoughness: 0.05,
   },
   tiles: {
     color: '#c5c0b5',
-    repeat: 0.5,
-    roughness: 0.55,
+    // 贴图内 4×4 块、每块约 0.6 m，缝线在 4 m 板块上也很明显
+    repeat: 0.4,
+    roughness: 0.48,
     metalness: 0.02,
-    clearcoat: 0.15,
-    clearcoatRoughness: 0.35,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.28,
   },
   asphalt: {
-    color: '#3a3a3c',
-    repeat: 0.45,
-    roughness: 0.9,
+    color: '#2c2d30',
+    repeat: 0.55,
+    roughness: 0.92,
     metalness: 0,
     clearcoat: 0,
     clearcoatRoughness: 1,
