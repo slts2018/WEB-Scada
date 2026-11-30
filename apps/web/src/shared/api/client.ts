@@ -102,14 +102,24 @@ export async function apiAdoptProjectResources(doc: ProjectDocument): Promise<Pr
 export async function apiExportProject(
   id: string,
   onDownload?: (progress: SiteDownloadProgress) => void,
+  opts?: { packageName?: string; downloadName?: string },
 ): Promise<{ blob: Blob; fileName: string }> {
-  const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(id)}/export`, {
+  const query = new URLSearchParams()
+  const packageName = opts?.packageName?.trim()
+  const downloadName = opts?.downloadName?.trim()
+  if (packageName) query.set('name', packageName)
+  if (downloadName) query.set('fileName', downloadName)
+  const qs = query.toString()
+  const res = await fetch(
+    `${API_BASE}/projects/${encodeURIComponent(id)}/export${qs ? `?${qs}` : ''}`,
+    {
     method: 'GET',
     headers: {
       Accept: 'application/zip',
       ...authHeaders(),
     },
-  })
+  },
+  )
   if (!res.ok) {
     let body: unknown
     try {
@@ -200,7 +210,11 @@ export interface ImportUploadEvent {
 }
 
 /** 导入工程包 → 服务端新建工程并返回文档。上传进度走 XHR，fetch 拿不到已发送字节。 */
-export function apiImportProject(file: File, onProgress?: (event: ImportUploadEvent) => void): Promise<ProjectDocument> {
+export function apiImportProject(
+  file: File,
+  onProgress?: (event: ImportUploadEvent) => void,
+  opts?: { projectName?: string },
+): Promise<ProjectDocument> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${API_BASE}/projects/import`)
@@ -236,6 +250,8 @@ export function apiImportProject(file: File, onProgress?: (event: ImportUploadEv
     xhr.onabort = () => reject(new ApiError('API abort /projects/import', 0))
     const form = new FormData()
     form.append('file', file, file.name)
+    const projectName = opts?.projectName?.trim()
+    if (projectName) form.append('name', projectName)
     xhr.send(form)
   })
 }

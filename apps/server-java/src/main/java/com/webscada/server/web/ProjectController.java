@@ -89,9 +89,12 @@ public class ProjectController {
   }
 
   @GetMapping("/api/projects/{id}/export")
-  public ResponseEntity<?> export(@PathVariable String id) {
+  public ResponseEntity<?> export(
+      @PathVariable String id,
+      @RequestParam(value = "name", required = false) String name,
+      @RequestParam(value = "fileName", required = false) String fileName) {
     try {
-      ProjectPackageService.ExportResult r = packages.exportProject(id);
+      ProjectPackageService.ExportResult r = packages.exportProject(id, name, fileName);
       return ResponseEntity.ok()
           .header(HttpHeaders.CONTENT_DISPOSITION, ProjectPackageService.contentDisposition(r.fileName()))
           .contentType(MediaType.parseMediaType("application/zip"))
@@ -156,12 +159,14 @@ public class ProjectController {
   }
 
   @PostMapping("/api/projects/import")
-  public ResponseEntity<?> importZip(@RequestParam(value = "file", required = false) MultipartFile file) {
+  public ResponseEntity<?> importZip(
+      @RequestParam(value = "file", required = false) MultipartFile file,
+      @RequestParam(value = "name", required = false) String name) {
     try {
       if (file == null || file.isEmpty()) {
         return ResponseEntity.badRequest().body(ApiError.of("file_required"));
       }
-      return ResponseEntity.ok(packages.importProject(file));
+      return ResponseEntity.ok(packages.importProject(file, name));
     } catch (PackageException e) {
       String code = e.getCode();
       int status =

@@ -2749,6 +2749,8 @@ log('script ready · ' + (context.trigger || 'try'))
 
   /** 导出当前工程完整包（需服务端）；先自动保存未落盘改动 */
   async function exportProjectPackage(opts?: {
+    /** 写入包内 project.json 的工程名；不改当前打开的工程文档 */
+    packageName?: string
     /** 浏览器下载文件名；不传则用服务端 Content-Disposition */
     downloadName?: string
     /** save：先落盘；pack：服务端还在打包，没有字节；download：压缩包已开始下发 */
@@ -2763,13 +2765,17 @@ log('script ready · ' + (context.trigger || 'try'))
       await save()
     }
     opts?.onProgress?.({ phase: 'pack', received: 0, total: 0 })
-    const { blob, fileName } = await apiExportProject(document.value.meta.id, (download) => {
-      opts?.onProgress?.({
-        phase: 'download',
-        received: download.received,
-        total: download.total,
-      })
-    })
+    const { blob, fileName } = await apiExportProject(
+      document.value.meta.id,
+      (download) => {
+        opts?.onProgress?.({
+          phase: 'download',
+          received: download.received,
+          total: download.total,
+        })
+      },
+      { packageName: opts?.packageName, downloadName: opts?.downloadName },
+    )
     const saveAs = (opts?.downloadName?.trim() || fileName).trim() || fileName
     const url = URL.createObjectURL(blob)
     const a = window.document.createElement('a')
@@ -2817,14 +2823,19 @@ log('script ready · ' + (context.trigger || 'try'))
   async function importProjectPackage(
     file: File,
     onProgress?: (progress: { phase: ProjectImportPhase; loaded: number; total: number }) => void,
+    opts?: { projectName?: string },
   ): Promise<ProjectDocument> {
     await probeStorage()
     if (getStorageMode() !== 'api') {
       throw new Error('import_requires_api')
     }
-    const doc = await apiImportProject(file, (event) => {
-      onProgress?.({ phase: event.phase, loaded: event.loaded, total: event.total })
-    })
+    const doc = await apiImportProject(
+      file,
+      (event) => {
+        onProgress?.({ phase: event.phase, loaded: event.loaded, total: event.total })
+      },
+      { projectName: opts?.projectName },
+    )
     onProgress?.({ phase: 'open', loaded: file.size, total: file.size })
     document.value = normalizeProjectDocument(doc)
     activePageId.value = doc.homePageId ?? doc.pages[0]?.id

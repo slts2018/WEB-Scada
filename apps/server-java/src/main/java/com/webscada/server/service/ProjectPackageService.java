@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -72,6 +73,14 @@ public class ProjectPackageService {
   public record ExportResult(byte[] zip, String fileName, String projectName) {}
 
   public ExportResult exportProject(String projectId) throws IOException {
+    return exportProject(projectId, null, null);
+  }
+
+  /**
+   * 导出工程包。projectName / downloadName 只影响包内 meta.name 与下载文件名，不改已保存的工程文档。
+   */
+  public ExportResult exportProject(String projectId, String projectName, String downloadName)
+      throws IOException {
     JsonNode doc = projects.getProject(projectId);
     if (doc == null) throw new PackageException("project_not_found");
 
@@ -81,10 +90,16 @@ public class ProjectPackageService {
 
     var prepared =
         ProjectResourceSupport.prepare(doc, projectId, paths.getResourcesRoot());
-    JsonNode packedDoc = prepared.document;
+    ObjectNode packedDoc = prepared.document;
     if (prepared.missing > 0) {
       log.warn(
           "export project {} missing {} referenced resource(s)", projectId, prepared.missing);
+    }
+    if (projectName != null && !projectName.isBlank()) {
+      JsonNode metaNode = packedDoc.get("meta");
+      if (metaNode instanceof ObjectNode meta) {
+        meta.put("name", projectName.trim());
+      }
     }
 
     ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -120,12 +135,17 @@ public class ProjectPackageService {
     }
 
     String name = packedDoc.path("meta").path("name").asText("project");
-    String safe = safeName(name, 80);
-    return new ExportResult(
-        bos.toByteArray(), (safe.isEmpty() ? "project" : safe) + ".webscada.zip", name);
+    String fileName =
+        packageFileName(
+            downloadName != null && !downloadName.isBlank() ? downloadName : name);
+    return new ExportResult(bos.toByteArray(), fileName, name);
   }
 
   public JsonNode importProject(MultipartFile file) throws IOException {
+    return importProject(file, null);
+  }
+
+  public JsonNode importProject(MultipartFile file, String projectName) throws IOException {
     if (file == null || file.isEmpty()) throw new PackageException("file_required");
     byte[] bytes = file.getBytes();
     Map<String, byte[]> entries = unzip(bytes);
@@ -193,8 +213,7 @@ public class ProjectPackageService {
     ObjectNode doc = (ObjectNode) mapper.readTree(remapped);
     ObjectNode meta = (ObjectNode) doc.get("meta");
     meta.put("id", newId);
-    String baseName = meta.path("name").asText("导入工程");
-    meta.put("name", baseName + " (导入)");
+    meta.put("name", resolveImportedProjectName(projectName, meta.path("name").asText("导入工程")));
     meta.put("createdAt", now);
     meta.put("updatedAt", now);
 
@@ -310,6 +329,40 @@ public class ProjectPackageService {
       throw new PackageException("invalid_zip");
     }
     return out;
+  }
+
+  /** 去掉末尾重复的「(导入) / （导入）」及相邻空格、下划线，不误伤名称中间的「导入」。 */
+  static final Pattern IMPORT_SUFFIX =
+      Pattern.compile("(?:[\\s_]*[(\\uFF08]\\s*导入\\s*[)\\uFF09][\\s_]*)+$");
+
+  static String stripRepeatedImportSuffix(String name) {
+    if (name == null) return "";
+    String s = name.trim();
+    if (s.isEmpty()) return "";
+    return IMPORT_SUFFIX.matcher(s).replaceAll("").trim();
+  }
+
+  /** 未指定名称时：用包内名称并去掉重复导入后缀，不再自动追加「 (导入)」。 */
+  static String resolveImportedProjectName(String requested, String packageMetaName) {
+    if (requested != null && !requested.isBlank()) {
+      return requested.trim();
+    }
+    String stripped = stripRepeatedImportSuffix(packageMetaName == null ? "" : packageMetaName);
+    return stripped.isBlank() ? "导入工程" : stripped;
+  }
+
+  static String packageFileName(String requested) {
+    String raw = requested == null ? "" : requested.trim();
+    String lower = raw.toLowerCase();
+    String stem = raw;
+    if (lower.endsWith(".webscada.zip")) {
+      stem = raw.substring(0, raw.length() - ".webscada.zip".length());
+    } else if (lower.endsWith(".zip")) {
+      stem = raw.substring(0, raw.length() - 4);
+    }
+    String safe = safeName(stem, 80);
+    if (safe.isEmpty()) safe = "project";
+    return safe + ".webscada.zip";
   }
 
   static String safeName(String name, int max) {

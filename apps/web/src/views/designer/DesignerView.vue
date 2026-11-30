@@ -19,6 +19,7 @@ import OutputPanel from '@/components/shared/OutputPanel.vue'
 import NewProjectDialog from '@/components/dialogs/NewProjectDialog.vue'
 import OpenProjectDialog from '@/components/dialogs/OpenProjectDialog.vue'
 import SaveAsDialog from '@/components/dialogs/SaveAsDialog.vue'
+import ProjectPackageNameDialog from '@/components/dialogs/ProjectPackageNameDialog.vue'
 import ProjectPropertyDialog from '@/components/dialogs/ProjectPropertyDialog.vue'
 import UnsavedChangesDialog from '@/components/dialogs/UnsavedChangesDialog.vue'
 import ConfirmDialog from '@/components/dialogs/ConfirmDialog.vue'
@@ -35,6 +36,12 @@ import { useProjectStore, type ProjectImportPhase, type SiteExportPhase } from '
 import { ensureOutputLogSync, useOutputLogStore } from '@/stores/outputLog'
 import { useTagStore } from '@/stores/tag'
 import { useProjectAutoSave } from '@/shared/project/useProjectAutoSave'
+import {
+  defaultExportProjectName,
+  peekProjectPackageName,
+  projectNameFromPackageFileName,
+  suggestPackageFileName,
+} from '@/shared/project/projectPackageName'
 import { syncCurrentProjectAndOpenRuntime } from '@/shared/runtime/openRuntime'
 import { retainLiveTrendSampling } from '@/shared/runtime/liveTrendSampler'
 import { ApiError } from '@/shared/api/client'
@@ -116,6 +123,10 @@ watch(
 const newVisible = ref(false)
 const openVisible = ref(false)
 const saveAsVisible = ref(false)
+const exportPackageVisible = ref(false)
+const importNameVisible = ref(false)
+const importNameDefault = ref('导入工程')
+const importPendingFile = ref<File | null>(null)
 const propertyVisible = ref(false)
 const unsavedVisible = ref(false)
 const deleteVisible = ref(false)
@@ -165,10 +176,17 @@ async function onSaveAsConfirm(name: string) {
   log.success(`另存为：${project.document.meta.name}`, '设计端')
 }
 
-async function onExportProject() {
+function onExportProject() {
+  exportPackageVisible.value = true
+}
+
+async function onExportProjectConfirm(payload: { name: string; fileName?: string }) {
   try {
     cancelAutoSave()
-    const { fileName } = await project.exportProjectPackage()
+    const { fileName } = await project.exportProjectPackage({
+      packageName: payload.name,
+      downloadName: payload.fileName,
+    })
     ElMessage.success(`已导出 ${fileName}（含页面/脚本/资源/设备/变量）`)
     log.success(`导出工程：${fileName}`, '设计端')
   } catch (err) {
@@ -437,8 +455,15 @@ async function askImportChoice(): Promise<'backup' | 'direct' | null> {
   }
 }
 
-async function onImportProject(file?: File | null) {
-  if (!file || importing.value) return
+async function onImportNameConfirm(payload: { name: string }) {
+  const file = importPendingFile.value
+  importPendingFile.value = null
+  if (!file) return
+  await runImportProject(file, payload.name)
+}
+
+async function runImportProject(file: File, projectName: string) {
+  if (importing.value) return
   const mode = await askImportChoice()
   if (!mode) return
   if (mode === 'direct') {
@@ -507,12 +532,16 @@ async function onImportProject(file?: File | null) {
     importReceived.value = 0
     importTotal.value = file.size
     log.info(`开始导入工程：${file.name}`, '设计端')
-    const doc = await project.importProjectPackage(file, (progress) => {
-      if (progress.phase === 'unpack' && importPhase.value !== 'unpack') unpackAt = Date.now()
-      importPhase.value = progress.phase
-      importReceived.value = progress.loaded
-      importTotal.value = progress.total
-    })
+    const doc = await project.importProjectPackage(
+      file,
+      (progress) => {
+        if (progress.phase === 'unpack' && importPhase.value !== 'unpack') unpackAt = Date.now()
+        importPhase.value = progress.phase
+        importReceived.value = progress.loaded
+        importTotal.value = progress.total
+      },
+      { projectName },
+    )
     // 工程包可能含 devices/tags：刷新变量表与实时连接
     await tags.hydrateFromServer()
     tags.connectRealtime()
@@ -536,13 +565,25 @@ async function onImportProject(file?: File | null) {
   }
 }
 
+async function beginImportProject(file?: File | null) {
+  if (!file || importing.value) return
+  importPendingFile.value = file
+  importNameDefault.value = projectNameFromPackageFileName(file.name)
+  importNameVisible.value = true
+  const peeked = await peekProjectPackageName(file)
+  if (importPendingFile.value !== file) return
+  if (peeked) {
+    importNameDefault.value = defaultExportProjectName(peeked) || peeked
+  }
+}
+
 function pickImportFile() {
   const input = window.document.createElement('input')
   input.type = 'file'
   input.accept = '.zip,.webscada.zip,application/zip'
   input.onchange = () => {
     const file = input.files?.[0]
-    void onImportProject(file)
+    void beginImportProject(file)
   }
   input.click()
 }
@@ -810,6 +851,8 @@ const anyDialogOpen = computed(
     newVisible.value ||
     openVisible.value ||
     saveAsVisible.value ||
+    exportPackageVisible.value ||
+    importNameVisible.value ||
     propertyVisible.value ||
     unsavedVisible.value ||
     deleteVisible.value ||
@@ -1205,6 +1248,24 @@ onUnmounted(() => {
     v-model="saveAsVisible"
     :default-name="`${project.document.meta.name} 副本`"
     @confirm="onSaveAsConfirm"
+  />
+  <ProjectPackageNameDialog
+    v-model="exportPackageVisible"
+    title="导出工程包"
+    confirm-label="导出"
+    :default-name="defaultExportProjectName(project.document.meta.name || '工程')"
+    show-file-name
+    :default-file-name="suggestPackageFileName(defaultExportProjectName(project.document.meta.name || '工程'))"
+    hint="可修改工程名和下载文件名。包内会写入这里的工程名，不会改当前打开的工程。"
+    @confirm="onExportProjectConfirm"
+  />
+  <ProjectPackageNameDialog
+    v-model="importNameVisible"
+    title="导入工程包"
+    confirm-label="下一步"
+    :default-name="importNameDefault"
+    hint="默认使用包内工程名，并去掉重复的「(导入)」后缀。导入后将新建工程，不会覆盖当前工程编号。"
+    @confirm="onImportNameConfirm"
   />
   <ProjectPropertyDialog
     v-model="propertyVisible"
