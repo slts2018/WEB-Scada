@@ -249,7 +249,7 @@ export const useProjectStore = defineStore('project', () => {
     }
     const page3d = activePage3d.value
     if (page3d) {
-      historyPast.value.push(JSON.stringify({ kind: '3d', data: page3d.objects }))
+      historyPast.value.push(JSON.stringify({ kind: '3d', data: page3d.objects, ground: page3d.ground }))
       if (historyPast.value.length > HISTORY_LIMIT) historyPast.value.shift()
       historyFuture.value = []
     }
@@ -292,8 +292,11 @@ export const useProjectStore = defineStore('project', () => {
       const page = activePage3d.value
       if (!page) return
       const from = page.objects
-      historyFuture.value.push(JSON.stringify({ kind: '3d', data: from }))
+      const fromGround = page.ground
+      historyFuture.value.push(JSON.stringify({ kind: '3d', data: from, ground: fromGround }))
       page.objects = parsed.data as Object3DNode[]
+      // 旧会话快照没有 ground 字段时不改页面地面，避免误清空
+      if ('ground' in parsed) page.ground = (parsed as { ground?: Page3D['ground'] }).ground
       selectedObject3dIds.value = objectIdsAfterHistory(from, page.objects)
       touch()
       // 姿态不在树签名里：不 bump 的话画布只会把主选对象 applyVisual 回去
@@ -326,8 +329,10 @@ export const useProjectStore = defineStore('project', () => {
       const page = activePage3d.value
       if (!page) return
       const from = page.objects
-      historyPast.value.push(JSON.stringify({ kind: '3d', data: from }))
+      const fromGround = page.ground
+      historyPast.value.push(JSON.stringify({ kind: '3d', data: from, ground: fromGround }))
       page.objects = parsed.data as Object3DNode[]
+      if ('ground' in parsed) page.ground = (parsed as { ground?: Page3D['ground'] }).ground
       selectedObject3dIds.value = objectIdsAfterHistory(from, page.objects)
       touch()
       bumpScene3d()
@@ -2499,6 +2504,7 @@ function ungroupSelectedObject3ds(): string[] {
   function updatePage3dGround(partial: Partial<NonNullable<Page3D['ground']>>) {
     const page = activePage3d.value
     if (!page) return
+    pushHistory()
     page.ground = { ...page.ground, ...partial }
     touch()
   }

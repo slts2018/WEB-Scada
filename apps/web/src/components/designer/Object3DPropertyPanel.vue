@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import type {
   AnimationLinkFlow,
   GroundSurfaceConfig,
+  Page3DGround,
   Object3DPanel,
   Page2D,
   Page3DPresentation,
@@ -143,7 +144,7 @@ async function uploadGroundTexture(file: File) {
   }
 }
 
-function patchPageGround(next: GroundSurfaceConfig) {
+function patchPageGround(next: GroundSurfaceConfig | Page3DGround) {
   project.updatePage3dGround({ ...next, enabled: page3d.value?.ground?.enabled === true })
 }
 
@@ -646,12 +647,13 @@ const panelSummary = computed(() => {
         <template #title>
           <span class="collapse-title">
             2 · 地面
-            <HelpTip content="页面级地面是一张平面加材质，不是模型，不计入模型加载进度。默认关闭，以免旧工程或新页面被突然铺满。" />
+            <HelpTip content="页面级地面是一张平面加材质，不是模型，不计入模型加载进度。可用位置 X/Z 和旋转 Y 把整块地面对齐到设备；大地面不可点选，请用数值调节。" />
           </span>
         </template>
         <GroundSurfaceFields
           show-enabled
           show-size
+          show-placement
           :enabled="page3d?.ground?.enabled === true"
           :model-value="page3d?.ground"
           :image-resources="imageResources"

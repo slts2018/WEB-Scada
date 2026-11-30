@@ -391,10 +391,16 @@ export interface GroundSurfaceConfig {
   receiveShadow?: boolean
 }
 
-/** 页面级地面：在 GroundSurfaceConfig 上增加开关 */
+/** 页面级地面：在 GroundSurfaceConfig 上增加开关与位置 */
 export interface Page3DGround extends GroundSurfaceConfig {
   /** 是否显示页面地面。缺省或 false：不显示（旧工程安全回退） */
   enabled?: boolean
+  /** 地面中心 X（米）。缺省 0，兼容旧工程 */
+  positionX?: number
+  /** 地面中心 Z（米）。缺省 0，兼容旧工程 */
+  positionZ?: number
+  /** 绕 Y 旋转（度）。缺省 0，兼容旧工程 */
+  rotationY?: number
 }
 
 export type Page = Page2D | Page3D

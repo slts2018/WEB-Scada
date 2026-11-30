@@ -139,14 +139,22 @@ export function resolveGroundSurface(
   }
 }
 
-export type ResolvedPage3DGround = ResolvedGroundSurface & { enabled: boolean }
+export type ResolvedPage3DGround = ResolvedGroundSurface & {
+  enabled: boolean
+  positionX: number
+  positionZ: number
+  rotationY: number
+}
 
-/** 旧工程没有 ground 字段，或 enabled 不为 true，都不显示页面地面。 */
+/** 旧工程没有 ground 字段，或 enabled 不为 true，都不显示页面地面。位置缺省视为原点、不旋转。 */
 export function resolvePage3DGround(partial?: Page3DGround | null): ResolvedPage3DGround {
   const surface = resolveGroundSurface(partial, { defaultSize: DEFAULT_GROUND_SIZE_M })
   return {
     ...surface,
     enabled: partial?.enabled === true,
+    positionX: clamp(finiteOr(partial?.positionX, 0), -5000, 5000),
+    positionZ: clamp(finiteOr(partial?.positionZ, 0), -5000, 5000),
+    rotationY: clamp(finiteOr(partial?.rotationY, 0), -3600, 3600),
   }
 }
 

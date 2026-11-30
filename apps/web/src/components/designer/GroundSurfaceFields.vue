@@ -1,36 +1,40 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { GroundSurfaceConfig, ProjectResource } from '@web-scada/core'
+import type { GroundSurfaceConfig, Page3DGround, ProjectResource } from '@web-scada/core'
 import {
   GROUND_PRESET_OPTIONS,
   GROUND_PRESET_DEFAULTS,
   resolveGroundPreset,
   resolveGroundSurface,
+  resolvePage3DGround,
 } from '@web-scada/core'
 import HelpTip from '@/components/designer/HelpTip.vue'
 
 const props = defineProps<{
-  modelValue?: GroundSurfaceConfig | null
+  modelValue?: GroundSurfaceConfig | Page3DGround | null
   showEnabled?: boolean
   showSize?: boolean
+  /** 页面地面：用数值平移/绕 Y 旋转整块地面（不可点选拖拽） */
+  showPlacement?: boolean
   enabled?: boolean
   imageResources?: ProjectResource[]
   disabled?: boolean
 }>()
 
 const emit = defineEmits<{
-  'update:modelValue': [value: GroundSurfaceConfig]
+  'update:modelValue': [value: GroundSurfaceConfig | Page3DGround]
   'update:enabled': [value: boolean]
   upload: [file: File]
 }>()
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const resolved = computed(() => resolveGroundSurface(props.modelValue))
+const placement = computed(() => resolvePage3DGround(props.modelValue))
 const preset = computed(() => resolveGroundPreset(props.modelValue?.preset))
 const isEpoxy = computed(() => preset.value === 'epoxy')
 const isCustom = computed(() => preset.value === 'custom')
 
-function patch(partial: Partial<GroundSurfaceConfig>) {
+function patch(partial: Partial<Page3DGround>) {
   emit('update:modelValue', { ...(props.modelValue ?? {}), ...partial })
 }
 
@@ -111,6 +115,52 @@ function onFile(ev: Event) {
           />
         </label>
       </div>
+      <template v-if="showPlacement">
+        <div class="pair">
+          <label>
+            <span>位置 X（米）</span>
+            <el-input-number
+              size="small"
+              :min="-5000"
+              :max="5000"
+              :step="0.1"
+              :disabled="disabled"
+              controls-position="right"
+              :model-value="placement.positionX"
+              @update:model-value="(v: number | undefined) => patch({ positionX: Number.isFinite(Number(v)) ? Number(v) : placement.positionX })"
+            />
+          </label>
+          <label>
+            <span>位置 Z（米）</span>
+            <el-input-number
+              size="small"
+              :min="-5000"
+              :max="5000"
+              :step="0.1"
+              :disabled="disabled"
+              controls-position="right"
+              :model-value="placement.positionZ"
+              @update:model-value="(v: number | undefined) => patch({ positionZ: Number.isFinite(Number(v)) ? Number(v) : placement.positionZ })"
+            />
+          </label>
+        </div>
+        <label class="row">
+          <span>
+            旋转 Y（度）
+            <HelpTip content="绕竖直轴旋转整块页面地面。高度贴地锁定。大地面不可在场景里点选，请用数值平移/旋转来对齐设备。" />
+          </span>
+          <el-input-number
+            size="small"
+            :min="-3600"
+            :max="3600"
+            :step="1"
+            :disabled="disabled"
+            controls-position="right"
+            :model-value="placement.rotationY"
+            @update:model-value="(v: number | undefined) => patch({ rotationY: Number.isFinite(Number(v)) ? Number(v) : placement.rotationY })"
+          />
+        </label>
+      </template>
       <label class="row">
         <span>
           纹理密度

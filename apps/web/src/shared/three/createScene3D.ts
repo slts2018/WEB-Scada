@@ -1052,9 +1052,19 @@ export function createScene3D(
       resolveUrl: (id) => resolveResourceUrlFn?.(id),
       onApplied: () => invalidate(),
     })
-    // 大地面时放宽阴影相机，避免出了网格范围就没影子
+    pageGround.position.set(resolved.positionX, PAGE_GROUND_Y, resolved.positionZ)
+    pageGround.rotation.set(0, MathUtils.degToRad(resolved.rotationY), 0)
+    // 覆盖平移后的地面范围，避免出阴影相机就没影子
     const cam = dir.shadow.camera
-    const need = Math.max(resolved.sizeX, resolved.sizeZ) / 2 + 4
+    const halfX = resolved.sizeX / 2
+    const halfZ = resolved.sizeZ / 2
+    const need =
+      Math.max(
+        Math.abs(resolved.positionX - halfX),
+        Math.abs(resolved.positionX + halfX),
+        Math.abs(resolved.positionZ - halfZ),
+        Math.abs(resolved.positionZ + halfZ),
+      ) + 4
     if (need > Math.abs(cam.right)) {
       cam.left = -need
       cam.right = need
