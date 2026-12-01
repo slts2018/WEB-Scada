@@ -82,6 +82,11 @@ import {
   type PanelWidgetRuntimeState,
 } from '@/shared/three/object3dPanelUi'
 import {
+  createObject3dPanelBillboard,
+  updateObject3dPanelBillboard,
+  type Object3dPanelBillboard,
+} from '@/shared/three/object3dPanelBillboard'
+import {
   applyObject3DMaterial,
   clearObject3DMaterialMaps,
 } from '@/shared/three/object3dMaterialApply'
@@ -428,6 +433,7 @@ function readTransform(obj: Object3D, mode: TransformGizmoMode): Transform3D {
 function forEachOwnMesh(root: Object3D, visit: (mesh: Mesh) => void) {
   const walk = (obj: Object3D, isRoot: boolean) => {
     if (!isRoot && obj.userData[USER_DATA_ID]) return
+    if (obj.userData.scadaPanelBillboard) return
     const mesh = obj as Mesh
     if (mesh.isMesh) visit(mesh)
     for (const child of obj.children) walk(child, false)
@@ -850,7 +856,13 @@ export function createScene3D(
   labelEl.style.zIndex = '1'
   container.appendChild(labelEl)
   const labelMap = new Map<string, CSS2DObject>()
-  const panelMap = new Map<string, CSS2DObject>()
+  const panelMap = new Map<string, Object3dPanelBillboard>()
+  /** Konva 源 DOM 放在画布外，只给贴图采样，不作为 CSS2D 叠加层 */
+  const panelHostLayer = document.createElement('div')
+  panelHostLayer.className = 'scada-3d-panel-offscreen'
+  panelHostLayer.style.cssText =
+    'position:absolute;left:-10000px;top:0;width:auto;height:auto;overflow:visible;pointer-events:none;opacity:1;'
+  container.appendChild(panelHostLayer)
   /** 已应用到面板的量化 zoom；未变化则跳过 style.zoom / setWorldScale */
   const lastPanelZoom = new Map<string, number>()
   let panelScaleWrites = 0
@@ -1420,6 +1432,14 @@ export function createScene3D(
       if (!rawId || nodeMap.get(rawId)?.visible === false) continue
       const id = outermostGroupId(rawId)
       if (nodeMap.get(id)?.visible === false) continue
+      // 运行端：纯展示面板保持穿透（与原先 CSS 底板 pointer-events:none 一致）
+      if (
+        !enableGizmo &&
+        (hit.object.userData.scadaPanelBillboard || hit.object.parent?.userData.scadaPanelBillboard)
+      ) {
+        const pan = panelMap.get(rawId) ?? panelMap.get(id)
+        if (!pan || !panelRuntimeIsInteractive(pan.host)) continue
+      }
       lastPickId = id
       return { id, leafId: rawId, distance: hit.distance }
     }
@@ -1437,11 +1457,9 @@ export function createScene3D(
 
   const clearPanels = () => {
     for (const pan of panelMap.values()) {
-      if (pan.element instanceof HTMLElement) {
-        disposePanelKonvaRuntime(pan.element)
-      }
-      pan.parent?.remove(pan)
-      pan.element.remove()
+      disposePanelKonvaRuntime(pan.host)
+      pan.dispose()
+      pan.host.remove()
     }
     panelMap.clear()
     lastPanelZoom.clear()
@@ -1450,11 +1468,9 @@ export function createScene3D(
   const removePanel = (objectId: string) => {
     const pan = panelMap.get(objectId)
     if (!pan) return
-    if (pan.element instanceof HTMLElement) {
-      disposePanelKonvaRuntime(pan.element)
-    }
-    pan.parent?.remove(pan)
-    pan.element.remove()
+    disposePanelKonvaRuntime(pan.host)
+    pan.dispose()
+    pan.host.remove()
     panelMap.delete(objectId)
     lastPanelZoom.delete(objectId)
   }
@@ -1489,7 +1505,7 @@ export function createScene3D(
     // 手柄开启时所有面板内容穿透（大面板会盖住轴手柄）；标题仍可点选
     const pass = gizmoWanted
     for (const [, pan] of panelMap) {
-      const el = pan.element
+      const el = pan.host
       if (!(el instanceof HTMLElement)) continue
       const panelEl =
         el.classList.contains('scada-3d-panel')
@@ -1501,56 +1517,35 @@ export function createScene3D(
     }
   }
 
-  /** 参考视距：约等于默认相机到原点距离，此时面板为设计稿像素大小 */
-  const PANEL_WORLD_REF_DIST = 10
   /** 「看选中」时面板锚点盒子很小，把包围盒抬到这个尺寸，避免镜头贴到锚点上把面板放大出画面 */
   const PANEL_FOCUS_MIN_M = 4
-  const _panelCamPos = new Vector3()
-  const _panelWorldPos = new Vector3()
-
-  /** 设计稿像素尺寸。不用 offsetWidth：CSS zoom 会把它一起放大，下一帧就会算错。 */
-  const panelLayoutSize = (wrap: HTMLElement, objectId?: string) => {
-    const zoom = Number.parseFloat(wrap.style.zoom || '')
-    const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1
-    const panelEl = wrap.querySelector('.scada-3d-panel')
-    if (panelEl instanceof HTMLElement) {
-      const rect = panelEl.getBoundingClientRect()
-      const width = rect.width / z
-      const height = rect.height / z
-      if (width >= 1 && height >= 1) return { width, height }
-    }
-    // 首帧尚未布局时，用面板设计稿尺寸做视口约束，避免先以错误 zoom 撑出画面
+  /** 设计稿像素尺寸（离屏 Konva 主机，用设计稿或 offset 宽高）。 */
+  const panelLayoutSize = (host: HTMLElement, objectId?: string) => {
     const node = objectId ? nodeMap.get(objectId) : undefined
     if (node?.panel) {
       const size = resolvePanelContentSize(node.panel.width, node.panel.height)
       if (size.width >= 1 && size.height >= 1) return { width: size.width, height: size.height }
     }
+    const panelEl =
+      host.classList.contains('scada-3d-panel')
+        ? host
+        : host.querySelector('.scada-3d-panel')
+    if (panelEl instanceof HTMLElement) {
+      const width = panelEl.offsetWidth
+      const height = panelEl.offsetHeight
+      if (width >= 1 && height >= 1) return { width, height }
+    }
     return null
   }
 
   /**
-   * 仅当面板按当前倍数会超过整个视口时才封顶（避免镜头贴到锚点时撑满屏幕）。
-   * 不按锚点到边缘的剩余空间缩放，以免远处面板被「留在画面里」而显得很大。
+   * 视口封顶在 updateObject3dPanelBillboard 内完成（避免镜头贴到锚点时撑满屏幕）。
    */
-  const clampPanelZoomToViewport = (s: number, layout: { width: number; height: number }) => {
-    const viewW = container.clientWidth
-    const viewH = container.clientHeight
-    if (viewW < 2 || viewH < 2) return s
-    const margin = 8
-    const maxH = Math.max(viewH - margin * 2, 32)
-    const maxW = Math.max(viewW - margin * 2, 32)
-    let next = s
-    if (next * layout.height > maxH) next = maxH / layout.height
-    if (next * layout.width > maxW) next = Math.min(next, maxW / layout.width)
-    return next
-  }
 
   /**
-   * 默认按世界尺寸钉在场景中：CSS2D 本身是屏幕像素大小，故按参考视距/相机距离缩放，
-   * 滚轮拉近拉远时与模型同步变大变小，仍朝向镜头。
-   * 仅当 panel.fixedScreenSize 为 true 时保持屏幕像素大小不变。
-   * 必须用 zoom，不能用 transform:scale：后者先按设计稿栅格化再拉伸，近处字体会糊。
-   * 量化后再写 style.zoom / Konva setWorldScale，避免 Orbit 每一帧都触发布局。
+   * 默认按世界尺寸钉在场景中：WebGL 广告牌网格有固定米制大小，拉近拉远与模型同步，并始终朝向镜头。
+   * 仅当 panel.fixedScreenSize 为 true 时随距离缩放，保持屏幕像素大小不变。
+   * Konva 提高 pixelRatio 抵近处糊边；量化后再 setWorldScale，避免 Orbit 每一帧都重建画布。
    * 极近时若超过整个视口才封顶，不用「贴边就缩小」把远处面板撑大。
    */
   const PANEL_ZOOM_STEP = 0.005
@@ -1563,38 +1558,28 @@ export function createScene3D(
   const updatePanelWorldScales = () => {
     if (panelMap.size === 0) return
     camera.updateMatrixWorld(true)
-    camera.getWorldPosition(_panelCamPos)
+    const viewW = container.clientWidth || renderer.domElement.clientWidth
+    const viewH = container.clientHeight || renderer.domElement.clientHeight
     let needRelayout = false
     for (const [objectId, pan] of panelMap) {
-      const wrap = pan.element.querySelector(
-        '.scada-3d-panel__world-scale',
-      ) as HTMLElement | null
-      if (!wrap) continue
-      pan.updateWorldMatrix(true, false)
-      pan.getWorldPosition(_panelWorldPos)
-      const dist = Math.max(0.35, _panelWorldPos.distanceTo(_panelCamPos))
-      const layout = panelLayoutSize(wrap, objectId)
+      const layout = panelLayoutSize(pan.host, objectId)
       if (!layout) needRelayout = true
       const fixedScreenSize = nodeMap.get(objectId)?.panel?.fixedScreenSize === true
-      let s = fixedScreenSize ? 1 : PANEL_WORLD_REF_DIST / dist
-      if (layout) s = clampPanelZoomToViewport(s, layout)
-      const q = quantizePanelZoom(s)
+      const apparent = updateObject3dPanelBillboard(pan, {
+        camera,
+        viewportWidth: viewW,
+        viewportHeight: viewH,
+        fixedScreenSize,
+        layout,
+      })
+      const q = quantizePanelZoom(apparent)
       if (lastPanelZoom.get(objectId) === q) {
         panelScaleSkips += 1
         continue
       }
       lastPanelZoom.set(objectId, q)
       panelScaleWrites += 1
-      if (q === 1) {
-        wrap.style.zoom = ''
-        wrap.style.transform = ''
-      } else {
-        // zoom 会按新尺寸重排/重绘文字，底边中心仍由 CSS2D center(0.5,1) 对齐锚点
-        wrap.style.zoom = String(q)
-        wrap.style.transform = ''
-      }
-      // Konva 画布不会随 zoom 重绘；提高 pixelRatio 抵消放大糊边
-      getPanelKonvaRuntime(pan.element as HTMLElement)?.setWorldScale(q)
+      getPanelKonvaRuntime(pan.host)?.setWorldScale(q)
     }
     if (needRelayout) {
       if (panelScaleLayoutRetries < 4) {
@@ -1630,11 +1615,14 @@ export function createScene3D(
     try {
       const el = buildObject3dPanelElement(node, panelDomHandlers())
       applyRuntimePanelPassthrough(el)
-      const pan = new CSS2DObject(el)
-      // 底边中心对齐锚点上方（CSS2D center：0.5/1 = 水平中、垂直底）
-      pan.center.set(0.5, 1)
-      pan.position.set(0, 0.55, 0)
-      obj.add(pan)
+      panelHostLayer.appendChild(el)
+      const pan = createObject3dPanelBillboard({
+        objectId: node.id,
+        host: el,
+        parent: obj,
+        onTextureUpdate: () => invalidate(),
+      })
+      pan.syncTexture()
       panelMap.set(node.id, pan)
       syncPanelGizmoPass()
       updatePanelWorldScales()
@@ -1656,8 +1644,10 @@ export function createScene3D(
     values: Record<string, string | PanelWidgetRuntimeState>,
   ) => {
     const pan = panelMap.get(objectId)
-    if (!pan || !(pan.element instanceof HTMLElement)) return
-    setObject3dPanelValues(pan.element, values)
+    if (!pan) return
+    setObject3dPanelValues(pan.host, values)
+    pan.syncTexture()
+    invalidate()
   }
 
   const refreshPanel = (
@@ -1665,8 +1655,10 @@ export function createScene3D(
     getTag: (id: string) => TagValue | undefined,
   ) => {
     const pan = panelMap.get(objectId)
-    if (!pan || !(pan.element instanceof HTMLElement)) return
-    refreshPanelKonvaVisuals(pan.element, getTag)
+    if (!pan) return
+    refreshPanelKonvaVisuals(pan.host, getTag)
+    pan.syncTexture()
+    invalidate()
   }
 
   const rebuildLabels = () => {
@@ -1810,7 +1802,7 @@ export function createScene3D(
     })
   }
 
-  /** 面板对象仅允许平移手柄（旋转/缩放对 CSS2D 面板无意义） */
+  /** 面板对象仅允许平移手柄（跟镜头/世界尺寸由广告牌维护，旋转缩放手柄无意义） */
   const clampGizmoModeForSelection = (mode: TransformGizmoMode): TransformGizmoMode => {
     if ((mode === 'rotate' || mode === 'scale') && selectionIsPanelOnly()) {
       return 'translate'
@@ -2615,7 +2607,11 @@ export function createScene3D(
     const pan = panelMap.get(objectId)
     if (visual.panel) {
       if (!pan) attachPanel(visual, obj)
-      else pan.element.style.display = visual.visible === false ? 'none' : ''
+      else {
+        const shown = visual.visible !== false
+        pan.root.visible = shown
+        pan.host.style.display = shown ? '' : 'none'
+      }
     } else if (pan) {
       removePanel(objectId)
     }
@@ -3144,12 +3140,77 @@ export function createScene3D(
     applyDesignerPick(e, picked.id, picked.leafId)
   }
 
+  const pickInteractivePanelAt = (clientX: number, clientY: number) => {
+    if (!setRayFromEvent(clientX, clientY)) return null
+    root.updateMatrixWorld(true)
+    const targets = [...objectMap.values()]
+    const hits = targets.length ? raycaster.intersectObjects(targets, true) : []
+    for (const hit of hits) {
+      const isPanel =
+        hit.object.userData.scadaPanelBillboard || hit.object.parent?.userData.scadaPanelBillboard
+      if (!isPanel) return null
+      let cur: Object3D | null = hit.object
+      while (cur && !cur.userData[USER_DATA_ID]) cur = cur.parent
+      const rawId = cur?.userData[USER_DATA_ID] as string | undefined
+      const pan = rawId ? panelMap.get(rawId) : undefined
+      if (!pan || !pan.root.visible || !panelRuntimeIsInteractive(pan.host)) return null
+      return { pan, uv: hit.uv }
+    }
+    return null
+  }
+
+  const dispatchPanelPointer = (
+    pan: Object3dPanelBillboard,
+    type: string,
+    uv: { x: number; y: number } | undefined,
+    src: PointerEvent,
+  ) => {
+    if (!uv) return
+    const layout = panelLayoutSize(pan.host, pan.objectId)
+    const runtime = getPanelKonvaRuntime(pan.host)
+    const content = runtime?.bundle.stage?.content as HTMLElement | undefined
+    if (!layout || !content) return
+    const rect = content.getBoundingClientRect()
+    content.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: src.pointerId,
+        pointerType: src.pointerType,
+        isPrimary: src.isPrimary,
+        button: src.button,
+        buttons: src.buttons,
+        clientX: rect.left + uv.x * layout.width,
+        clientY: rect.top + (1 - uv.y) * layout.height,
+        screenX: src.screenX,
+        screenY: src.screenY,
+        altKey: src.altKey,
+        ctrlKey: src.ctrlKey,
+        shiftKey: src.shiftKey,
+        metaKey: src.metaKey,
+      }),
+    )
+  }
+
+  let panelPointer: { pointerId: number; objectId: string } | null = null
+
   /**
    * 运行端：只记轻点候选，不拦 Orbit（左键旋转键位不变）。
    * 最终「轻点 or 旋转」在 pointerup 用 runtimeTapGate 判定。
+   * 可点控件的面板：把指针转到离屏 Konva，避免 Orbit 抢走按钮拖拽。
    */
   const onRuntimePointerDown = (e: PointerEvent) => {
     if (enableGizmo || e.button !== 0) return
+    if (e.button === 0) {
+      const hitPanel = pickInteractivePanelAt(e.clientX, e.clientY)
+      if (hitPanel) {
+        panelPointer = { pointerId: e.pointerId, objectId: hitPanel.pan.objectId }
+        dispatchPanelPointer(hitPanel.pan, 'pointerdown', hitPanel.uv, e)
+        e.stopImmediatePropagation()
+        e.preventDefault()
+        return
+      }
+    }
     if (!handlers.onObjectClick && !handlers.onDragWrite) return
     suppressNextClick = false
     runtimeTap = null
@@ -3214,6 +3275,16 @@ export function createScene3D(
   }
 
   const onPointerMove = (e: PointerEvent) => {
+    if (panelPointer && panelPointer.pointerId === e.pointerId) {
+      const pan = panelMap.get(panelPointer.objectId)
+      if (pan) {
+        const hit = pickInteractivePanelAt(e.clientX, e.clientY)
+        if (hit && hit.pan.objectId === pan.objectId) {
+          dispatchPanelPointer(pan, 'pointermove', hit.uv, e)
+        }
+      }
+      return
+    }
     if (runtimeTap && runtimeTap.pointerId === e.pointerId && pendingRuntimeDrag) {
       const dx = e.clientX - runtimeTap.x
       const dy = e.clientY - runtimeTap.y
@@ -3294,6 +3365,15 @@ export function createScene3D(
   }
 
   const onPointerUp = (e: PointerEvent) => {
+    if (panelPointer && panelPointer.pointerId === e.pointerId) {
+      const pan = panelMap.get(panelPointer.objectId)
+      if (pan) {
+        const hit = pickInteractivePanelAt(e.clientX, e.clientY)
+        dispatchPanelPointer(pan, 'pointerup', hit?.uv ?? { x: 0, y: 0 }, e)
+      }
+      panelPointer = null
+      return
+    }
     if (enableGizmo) return
     if (finishRuntimeDrag(e.pointerId)) return
     finishRuntimeTapFromEvent(e)
@@ -3513,9 +3593,9 @@ export function createScene3D(
       lodDirty = false
     }
     updateSelectionHelpers()
+    if (panelMap.size > 0) updatePanelWorldScales()
     renderer.render(scene, camera)
-    if (labelsVisible || panelMap.size > 0) {
-      updatePanelWorldScales()
+    if (labelsVisible) {
       labelRenderer.render(scene, camera)
     }
     // 帧尾：刚被置脏 或 还在动，都续帧；别写成 !dirty
@@ -3668,6 +3748,7 @@ export function createScene3D(
       renderer.dispose()
       renderer.domElement.remove()
       labelRenderer.domElement.remove()
+      panelHostLayer.remove()
     },
   }
 }
