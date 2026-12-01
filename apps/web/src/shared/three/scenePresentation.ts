@@ -21,6 +21,8 @@ import { resolvePage3DPresentation, sunPositionFromAngles } from '@web-scada/cor
 
 export type ScenePresentationApi = {
   apply: (pres?: Page3DPresentation | null) => void
+  /** WebGL 上下文恢复后重建环境贴图和阳光阴影贴图 */
+  rebuildGpuResources: () => void
   dispose: () => void
 }
 
@@ -40,9 +42,28 @@ export function applyScenePresentation(
 
   renderer.shadowMap.type = PCFSoftShadowMap
 
-  const pmrem = new PMREMGenerator(renderer)
-  const env = pmrem.fromScene(new RoomEnvironment(), 0.04)
+  let pmrem = new PMREMGenerator(renderer)
+  let env = pmrem.fromScene(new RoomEnvironment(), 0.04)
   scene.environment = env.texture
+
+  const dropShadowMap = () => {
+    if (!dirLight.shadow.map) return
+    try {
+      dirLight.shadow.map.dispose()
+    } catch {
+      /* 旧上下文里的 RT 可能已经失效 */
+    }
+    dirLight.shadow.map = null as unknown as typeof dirLight.shadow.map
+  }
+
+  const rebuildGpuResources = () => {
+    // 上下文恢复后旧 RT 已不属于当前 GL，dispose 只会打出 INVALID_OPERATION。
+    if (scene.environment === env.texture) scene.environment = null
+    pmrem = new PMREMGenerator(renderer)
+    env = pmrem.fromScene(new RoomEnvironment(), 0.04)
+    scene.environment = env.texture
+    dirLight.shadow.map = null as unknown as typeof dirLight.shadow.map
+  }
 
   const apply = (pres?: Page3DPresentation | null) => {
     const p = resolvePage3DPresentation(pres)
@@ -75,10 +96,7 @@ export function applyScenePresentation(
     const size = p.shadowMapSize
     if (dirLight.shadow.mapSize.x !== size || dirLight.shadow.mapSize.y !== size) {
       dirLight.shadow.mapSize.set(size, size)
-      if (dirLight.shadow.map) {
-        dirLight.shadow.map.dispose()
-        dirLight.shadow.map = null as unknown as typeof dirLight.shadow.map
-      }
+      dropShadowMap()
     }
     const shadowHalf = Math.max(25, p.gridSize / 2)
     dirLight.shadow.camera.near = 0.5
@@ -113,9 +131,14 @@ export function applyScenePresentation(
 
   return {
     apply,
+    rebuildGpuResources,
     dispose: () => {
-      env.texture.dispose()
-      pmrem.dispose()
+      try {
+        env.texture.dispose()
+        pmrem.dispose()
+      } catch {
+        /* ignore */
+      }
       if (scene.environment === env.texture) scene.environment = null
     },
   }

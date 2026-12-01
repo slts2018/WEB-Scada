@@ -69,6 +69,10 @@ import { fitCameraToBox, unionObjectBoxes } from '@/shared/three/modelFit'
 import { classifyRuntimeTap } from '@/shared/three/runtimeTapGate'
 import { disposeLoadedModelGraph, loadModelObject } from '@/shared/three/modelLoader'
 import { applyScenePresentation } from '@/shared/three/scenePresentation'
+import {
+  installWebglContextRecovery,
+  isWebGlContextLost,
+} from '@/shared/three/webglContextRecovery'
 import { applyGroundSurfaceToMesh, createGroundPlaneMesh, disposeGroundMesh } from '@/shared/three/groundSurface'
 import {
   buildObject3dPanelElement,
@@ -798,6 +802,23 @@ function shrinkTransformControlPickers(controls: TransformControls) {
       finish(geometry, mesh)
     })
   }
+}
+
+function markSceneGpuDirty(root: Object3D) {
+  root.traverse((obj) => {
+    const mesh = obj as Mesh
+    if (!mesh.isMesh) return
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    for (const mat of mats) {
+      if (!mat) continue
+      mat.needsUpdate = true
+      const rec = mat as unknown as Record<string, { isTexture?: boolean; needsUpdate?: boolean }>
+      for (const key of Object.keys(rec)) {
+        const value = rec[key]
+        if (value && value.isTexture) value.needsUpdate = true
+      }
+    }
+  })
 }
 
 export function createScene3D(
@@ -3563,6 +3584,10 @@ export function createScene3D(
   function tick() {
     raf = 0
     if (disposed) return
+    if (isWebGlContextLost(renderer)) {
+      raf = 0
+      return
+    }
     // 进帧先吃脏：render 中再 invalidate 能重新置 true
     dirty = false
     const now = performance.now()
@@ -3601,6 +3626,30 @@ export function createScene3D(
     // 帧尾：刚被置脏 或 还在动，都续帧；别写成 !dirty
     if (dirty || moving) schedule()
   }
+
+  const webglRecovery = installWebglContextRecovery({
+    renderer,
+    container,
+    isDisposed: () => disposed,
+    invalidate,
+    afterRestored: () => {
+      presentation.rebuildGpuResources()
+      presentation.apply(lastAppliedPresentation)
+      markSceneGpuDirty(scene)
+      renderer.shadowMap.needsUpdate = true
+      const w = container.clientWidth
+      const h = container.clientHeight
+      if (w >= 1 && h >= 1) {
+        camera.aspect = w / h
+        camera.updateProjectionMatrix()
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+        renderer.setSize(w, h, false)
+        labelRenderer.setSize(w, h)
+        labelEl.style.width = '100%'
+        labelEl.style.height = '100%'
+      }
+    },
+  })
 
   invalidate()
 
@@ -3744,6 +3793,7 @@ export function createScene3D(
         gridHelper = null
       }
       presentation.dispose()
+      webglRecovery.dispose()
       controls.dispose()
       renderer.dispose()
       renderer.domElement.remove()
