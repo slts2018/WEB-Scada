@@ -59,6 +59,10 @@ export const useTagStore = defineStore('tag', () => {
   const mode = ref<'live' | 'mock'>('mock')
   const activeAlarms = ref<ActiveAlarm[]>([])
   const listeners = new Set<TagListener>()
+  /** 同一帧内的多次推送合并成一次回调；页面隐藏时先积压，回到前台再刷新一次 */
+  let pendingNotify: Set<string> | null = null
+  let notifyFlushQueued = false
+  let removeNotifyVisibility: (() => void) | null = null
 
   let ws: WebSocket | null = null
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -79,9 +83,44 @@ export const useTagStore = defineStore('tag', () => {
     })),
   )
 
+  function flushPendingNotify() {
+    notifyFlushQueued = false
+    const batch = pendingNotify
+    pendingNotify = null
+    if (!batch || batch.size === 0) return
+    const changed = [...batch]
+    for (const listener of listeners) listener(changed)
+  }
+
+  function scheduleNotifyFlush() {
+    if (notifyFlushQueued) return
+    if (typeof document !== 'undefined' && document.hidden) return
+    notifyFlushQueued = true
+    const kick = () => flushPendingNotify()
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(kick)
+    else setTimeout(kick, 0)
+  }
+
   function notify(changed: string[]) {
     if (!changed.length) return
-    for (const listener of listeners) listener(changed)
+    if (!pendingNotify) pendingNotify = new Set()
+    for (const id of changed) pendingNotify.add(id)
+    scheduleNotifyFlush()
+  }
+
+  if (typeof document !== 'undefined' && typeof window !== 'undefined' && !removeNotifyVisibility) {
+    const onVisible = () => {
+      if (pendingNotify && pendingNotify.size) scheduleNotifyFlush()
+    }
+    const onVisibilityChange = () => {
+      if (!document.hidden) onVisible()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('pageshow', onVisible)
+    removeNotifyVisibility = () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pageshow', onVisible)
+    }
   }
 
   onAlarmHistoryLoaded(() => notify(['__alarm_history__']))

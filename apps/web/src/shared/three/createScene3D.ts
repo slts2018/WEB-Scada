@@ -72,6 +72,7 @@ import { applyScenePresentation } from '@/shared/three/scenePresentation'
 import {
   installWebglContextRecovery,
   isWebGlContextLost,
+  yieldToMain,
 } from '@/shared/three/webglContextRecovery'
 import { applyGroundSurfaceToMesh, createGroundPlaneMesh, disposeGroundMesh } from '@/shared/three/groundSurface'
 import {
@@ -3522,7 +3523,12 @@ export function createScene3D(
   }
 
   const onVisibilityChange = () => {
-    if (document.hidden) onWindowBlurOrHide()
+    if (document.hidden) {
+      onWindowBlurOrHide()
+      return
+    }
+    // 从后台回来：唤醒被 document.hidden 拦住的按需渲染
+    invalidate()
   }
 
   // pointermove：松手后若仍粘拖，下一帧移动即可掰开；pointerup/cancel 作备份
@@ -3568,6 +3574,8 @@ export function createScene3D(
 
   function schedule() {
     if (disposed || raf) return
+    // 缩小/切后台时不要继续 RAF（流动按绝对时间，回来一帧即可，避免后台空转）
+    if (typeof document !== 'undefined' && document.hidden) return
     raf = requestAnimationFrame(tick)
   }
 
@@ -3632,9 +3640,13 @@ export function createScene3D(
     container,
     isDisposed: () => disposed,
     invalidate,
-    afterRestored: () => {
+    afterRestored: async () => {
+      await yieldToMain()
+      if (disposed) return
       presentation.rebuildGpuResources()
       presentation.apply(lastAppliedPresentation)
+      await yieldToMain()
+      if (disposed) return
       markSceneGpuDirty(scene)
       renderer.shadowMap.needsUpdate = true
       const w = container.clientWidth
@@ -3648,6 +3660,7 @@ export function createScene3D(
         labelEl.style.width = '100%'
         labelEl.style.height = '100%'
       }
+      // compile 会同步占用主线程，交给随后的按需渲染帧，避免在恢复回调里再叠一次长任务
     },
   })
 
