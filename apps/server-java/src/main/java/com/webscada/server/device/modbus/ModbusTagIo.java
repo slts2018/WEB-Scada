@@ -30,6 +30,12 @@ public class ModbusTagIo {
   private final ConcurrentHashMap<String, Boolean> preferBackup = new ConcurrentHashMap<>();
   /** 连续整批没有好点的次数。TCP 和 UDP 共用。有好点或设备已应答就清零。满 3 次当场换口。 */
   private final ConcurrentHashMap<String, Integer> badRounds = new ConcurrentHashMap<>();
+  /**
+   * 合并读被对端应答失败后，单独确认读失败的点。下一轮这些点单独读，看是否恢复；
+   * 恢复成 Good 后清掉，允许再和旁边的点合并。
+   */
+  private final ConcurrentHashMap<String, java.util.Set<String>> isolatedBadByDevice =
+      new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, Object> gates = new ConcurrentHashMap<>();
   private final ModbusAcqLog acqLog = new ModbusAcqLog();
 
@@ -415,47 +421,49 @@ public class ModbusTagIo {
   public BatchRead readBatch(DeviceMeta dev, List<TagMeta> due) throws Exception {
     if (due == null || due.isEmpty()) return new BatchRead(List.of(), ConnectSignal.CLEAR);
     ModbusChannel ch = channelFor(dev);
-    List<ModbusReadPlan.Group> groups = ModbusReadPlan.plan(due);
+    List<ModbusReadPlan.Group> groups;
     List<ReadOk> out = new ArrayList<>(due.size());
     java.util.LinkedHashMap<String, ReadOk> byId = new java.util.LinkedHashMap<>();
-    boolean sawGood = false;
-    boolean sawLinkFail = false;
-    boolean sawAnswer = false;
-    boolean sawConnect = false;
-    boolean skipRest = false;
     ConnectSignal connect;
     java.util.ArrayList<ModbusReadPlan.Group> timeoutGroups = new java.util.ArrayList<>();
+    BatchFlags flags = new BatchFlags();
     synchronized (gate(dev.deviceId())) {
+      groups = ModbusReadPlan.plan(due, isolatedBad(dev.deviceId()));
       for (ModbusReadPlan.Group g : groups) {
-        if (skipRest) {
+        if (flags.skipRest) {
           markGroupBad(g, byId);
           continue;
         }
         try {
           readGroup(clientFor(dev, ch), ch, g, byId);
-          sawGood = true;
+          flags.sawGood = true;
+          forgetIsolatedIfGood(dev.deviceId(), g, byId);
         } catch (Exception ex) {
           switch (classify(ex)) {
             case ANSWER -> {
-              markGroupBad(g, byId);
-              if (groupHasGood(g, byId)) sawGood = true;
-              sawAnswer = true;
+              flags.sawAnswer = true;
+              if (g.slots().size() > 1) {
+                splitAnsweredGroup(dev, ch, g, byId, flags);
+              } else {
+                markGroupBad(g, byId);
+                if (groupHasGood(g, byId)) flags.sawGood = true;
+              }
             }
             case TIMEOUT -> {
-              sawLinkFail = true;
+              flags.sawLinkFail = true;
               timeoutGroups.add(g);
             }
             case CONNECT -> {
               markGroupBad(g, byId);
-              sawLinkFail = true;
-              sawConnect = true;
-              skipRest = true;
+              flags.sawLinkFail = true;
+              flags.sawConnect = true;
+              flags.skipRest = true;
               dropSocket(dev.deviceId());
             }
             case BROKEN -> {
               markGroupBad(g, byId);
-              sawLinkFail = true;
-              skipRest = true;
+              flags.sawLinkFail = true;
+              flags.skipRest = true;
               dropSocket(dev.deviceId());
             }
           }
@@ -464,24 +472,40 @@ public class ModbusTagIo {
       // 同轮已有成功组时，对超时组再读一次，缩小丢包造成的线圈/寄存器品质窗口。
       // 整台设备都没读到则不再重试，以免把掉线检测拖成两次超时。
       if (!timeoutGroups.isEmpty()) {
-        if (sawGood && !skipRest) {
+        if (flags.sawGood && !flags.skipRest) {
           for (ModbusReadPlan.Group g : timeoutGroups) {
+            if (flags.skipRest) {
+              markGroupBad(g, byId);
+              continue;
+            }
             try {
               readGroup(clientFor(dev, ch), ch, g, byId);
-              sawGood = true;
+              flags.sawGood = true;
+              forgetIsolatedIfGood(dev.deviceId(), g, byId);
             } catch (Exception ex) {
-              markGroupBad(g, byId);
-              if (groupHasGood(g, byId)) sawGood = true;
               switch (classify(ex)) {
-                case ANSWER -> sawAnswer = true;
-                case TIMEOUT -> sawLinkFail = true;
+                case ANSWER -> {
+                  flags.sawAnswer = true;
+                  if (g.slots().size() > 1) {
+                    splitAnsweredGroup(dev, ch, g, byId, flags);
+                  } else {
+                    markGroupBad(g, byId);
+                    if (groupHasGood(g, byId)) flags.sawGood = true;
+                  }
+                }
+                case TIMEOUT -> {
+                  markGroupBad(g, byId);
+                  flags.sawLinkFail = true;
+                }
                 case CONNECT -> {
-                  sawLinkFail = true;
-                  sawConnect = true;
+                  markGroupBad(g, byId);
+                  flags.sawLinkFail = true;
+                  flags.sawConnect = true;
                   dropSocket(dev.deviceId());
                 }
                 case BROKEN -> {
-                  sawLinkFail = true;
+                  markGroupBad(g, byId);
+                  flags.sawLinkFail = true;
                   dropSocket(dev.deviceId());
                 }
               }
@@ -491,7 +515,7 @@ public class ModbusTagIo {
           for (ModbusReadPlan.Group g : timeoutGroups) markGroupBad(g, byId);
         }
       }
-      connect = noteRound(dev, ch, sawGood, sawLinkFail, sawAnswer, sawConnect);
+      connect = noteRound(dev, ch, flags.sawGood, flags.sawLinkFail, flags.sawAnswer, flags.sawConnect);
     }
     for (TagMeta meta : due) {
       ReadOk r = byId.get(meta.tagId());
@@ -529,6 +553,98 @@ public class ModbusTagIo {
         int len = slot.length();
         int[] slice = sliceRegs(regs, rel, len);
         byId.put(slot.meta().tagId(), new ReadOk(decodeRegisters(ch, dt, len, slice), "Good"));
+      }
+    }
+  }
+
+  private static final class BatchFlags {
+    boolean sawGood;
+    boolean sawLinkFail;
+    boolean sawAnswer;
+    boolean sawConnect;
+    boolean skipRest;
+  }
+
+  private java.util.Set<String> isolatedBad(String deviceId) {
+    return isolatedBadByDevice.computeIfAbsent(
+        deviceId, k -> java.util.concurrent.ConcurrentHashMap.newKeySet());
+  }
+
+  private void rememberIsolatedBad(String deviceId, String tagId) {
+    if (deviceId == null || tagId == null || tagId.isBlank()) return;
+    isolatedBad(deviceId).add(tagId);
+  }
+
+  private void forgetIsolatedBad(String deviceId, String tagId) {
+    if (deviceId == null || tagId == null) return;
+    java.util.Set<String> set = isolatedBadByDevice.get(deviceId);
+    if (set != null) set.remove(tagId);
+  }
+
+  private void forgetIsolatedIfGood(
+      String deviceId, ModbusReadPlan.Group g, java.util.Map<String, ReadOk> byId) {
+    for (ModbusReadPlan.Slot slot : g.slots()) {
+      ReadOk got = byId.get(slot.meta().tagId());
+      if (got != null && "Good".equals(got.quality())) {
+        forgetIsolatedBad(deviceId, slot.meta().tagId());
+      }
+    }
+  }
+
+  private static ModbusReadPlan.Group singleSlotGroup(ModbusReadPlan.Slot slot) {
+    java.util.ArrayList<ModbusReadPlan.Slot> one = new java.util.ArrayList<>();
+    one.add(slot);
+    return new ModbusReadPlan.Group(
+        slot.addr().readFc(), slot.addr().isCoilSpace(), slot.offset(), slot.length(), one);
+  }
+
+  /**
+   * 合并读已被对端应答（异常码、长度不符、功能码不符、短 PDU），且组内有多个点时，按点单独读。
+   * 单独失败且仍是应答类错误的点记下来，之后单独探测恢复。
+   * 拆开后若某点超时或链路断开，不再继续拆其余点，避免把超时乘上去；链路断开时后续组也不再等。
+   */
+  private void splitAnsweredGroup(
+      DeviceMeta dev,
+      ModbusChannel ch,
+      ModbusReadPlan.Group g,
+      java.util.Map<String, ReadOk> byId,
+      BatchFlags flags) {
+    boolean stop = false;
+    for (ModbusReadPlan.Slot slot : g.slots()) {
+      String tagId = slot.meta().tagId();
+      if (stop) {
+        byId.putIfAbsent(tagId, new ReadOk(null, "Bad"));
+        continue;
+      }
+      try {
+        readGroup(clientFor(dev, ch), ch, singleSlotGroup(slot), byId);
+        flags.sawGood = true;
+        forgetIsolatedBad(dev.deviceId(), tagId);
+      } catch (Exception ex) {
+        byId.putIfAbsent(tagId, new ReadOk(null, "Bad"));
+        switch (classify(ex)) {
+          case ANSWER -> {
+            flags.sawAnswer = true;
+            rememberIsolatedBad(dev.deviceId(), tagId);
+          }
+          case TIMEOUT -> {
+            flags.sawLinkFail = true;
+            stop = true;
+          }
+          case CONNECT -> {
+            flags.sawLinkFail = true;
+            flags.sawConnect = true;
+            flags.skipRest = true;
+            stop = true;
+            dropSocket(dev.deviceId());
+          }
+          case BROKEN -> {
+            flags.sawLinkFail = true;
+            flags.skipRest = true;
+            stop = true;
+            dropSocket(dev.deviceId());
+          }
+        }
       }
     }
   }

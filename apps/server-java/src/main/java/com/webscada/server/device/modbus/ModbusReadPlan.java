@@ -4,6 +4,7 @@ import com.webscada.server.model.TagMeta;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 将同设备到期点按功能码合并为连续（或紧挨）区间，减少报文数。
@@ -20,6 +21,14 @@ final class ModbusReadPlan {
   private ModbusReadPlan() {}
 
   static List<Group> plan(List<TagMeta> due) {
+    return plan(due, Set.of());
+  }
+
+  /**
+   * isolatedTagIds 里的点单独成组，不和旁边的点合并。其余点仍按连续区间合并。
+   * 被隔离的点夹在中间时，两侧的正常点也不会跨过它合成一次读。
+   */
+  static List<Group> plan(List<TagMeta> due, Set<String> isolatedTagIds) {
     List<Slot> slots = new ArrayList<>();
     for (TagMeta meta : due) {
       ModbusAddress addr = ModbusAddress.parse(meta.address());
@@ -39,6 +48,13 @@ final class ModbusReadPlan {
       boolean bitSpace = slot.addr().isCoilSpace();
       int maxQty = bitSpace ? MAX_BITS : MAX_REGS;
       int end = slot.offset() + slot.length();
+      if (isIsolated(slot, isolatedTagIds)) {
+        List<Slot> one = new ArrayList<>();
+        one.add(slot);
+        groups.add(new Group(fc, bitSpace, slot.offset(), slot.length(), one));
+        cur = null;
+        continue;
+      }
       if (cur == null
           || cur.fc() != fc
           || cur.bitSpace() != bitSpace
@@ -56,6 +72,12 @@ final class ModbusReadPlan {
       }
     }
     return groups;
+  }
+
+  private static boolean isIsolated(Slot slot, Set<String> isolatedTagIds) {
+    if (isolatedTagIds == null || isolatedTagIds.isEmpty()) return false;
+    String id = slot.meta().tagId();
+    return id != null && isolatedTagIds.contains(id);
   }
 
   static int span(TagMeta meta, ModbusAddress addr) {

@@ -43,6 +43,8 @@ public final class FakeModbusServer implements AutoCloseable {
   private volatile int passAddress = -1;
   private volatile int passCount = 1;
   private volatile int skipApplies;
+  /** 读区间与这些坏地址段重叠时回异常码。默认空，不影响原有模式。 */
+  private final List<int[]> badReadRanges = Collections.synchronizedList(new ArrayList<>());
   private volatile CountDownLatch seen = new CountDownLatch(1);
 
   public FakeModbusServer() throws IOException {
@@ -75,6 +77,15 @@ public final class FakeModbusServer implements AutoCloseable {
     skipApplies = n;
   }
 
+  /** 标记一段寄存器/线圈地址为不可读。合并读只要盖住这段就异常；单独读避开这段则正常。 */
+  public void addBadReadRange(int start, int quantity) {
+    badReadRanges.add(new int[] {start, start + Math.max(0, quantity)});
+  }
+
+  public void clearBadReadRanges() {
+    badReadRanges.clear();
+  }
+
   public void setHolding(int address, int value) {
     holding[address] = value & 0xffff;
   }
@@ -99,6 +110,10 @@ public final class FakeModbusServer implements AutoCloseable {
     synchronized (calls) {
       return List.copyOf(calls);
     }
+  }
+
+  public void clearCalls() {
+    calls.clear();
   }
 
   public int accepts() {
@@ -150,6 +165,7 @@ public final class FakeModbusServer implements AutoCloseable {
         if (frame == null) return;
         seen.countDown();
         if (mode == Mode.DROP) {
+          recordCall(frame);
           socket.close();
           return;
         }
@@ -197,6 +213,14 @@ public final class FakeModbusServer implements AutoCloseable {
     out.flush();
   }
 
+  private void recordCall(byte[] frame) {
+    byte[] pdu = java.util.Arrays.copyOfRange(frame, 7, frame.length);
+    int function = pdu.length == 0 ? 0 : pdu[0] & 0xff;
+    int address = pdu.length >= 3 ? Bytes.u16(pdu, 1) : 0;
+    int count = pdu.length >= 5 ? Bytes.u16(pdu, 3) : 1;
+    calls.add(new Call(function, address, count));
+  }
+
   private byte[] respond(byte[] frame) {
     int txn = Bytes.u16(frame, 0);
     int unit = frame[6] & 0xff;
@@ -204,8 +228,11 @@ public final class FakeModbusServer implements AutoCloseable {
     int function = pdu.length == 0 ? 0 : pdu[0] & 0xff;
     int address = pdu.length >= 3 ? Bytes.u16(pdu, 1) : 0;
     int count = pdu.length >= 5 ? Bytes.u16(pdu, 3) : 1;
-    calls.add(new Call(function, address, count));
+    recordCall(frame);
     if (mode == Mode.EXCEPTION && !(passAddress >= 0 && address == passAddress && count == passCount)) {
+      return MbapBuffer.encode(txn, 0, unit, new byte[] {(byte) (function | 0x80), (byte) exceptionCode});
+    }
+    if (overlapsBadRead(address, count)) {
       return MbapBuffer.encode(txn, 0, unit, new byte[] {(byte) (function | 0x80), (byte) exceptionCode});
     }
     if (mode == Mode.BAD_PROTOCOL) {
@@ -217,6 +244,16 @@ public final class FakeModbusServer implements AutoCloseable {
     }
     byte[] body = answer(function, pdu);
     return MbapBuffer.encode(txn, 0, unit, body);
+  }
+
+  private boolean overlapsBadRead(int address, int count) {
+    int end = address + Math.max(0, count);
+    synchronized (badReadRanges) {
+      for (int[] range : badReadRanges) {
+        if (address < range[1] && range[0] < end) return true;
+      }
+    }
+    return false;
   }
 
   private byte[] answer(int function, byte[] pdu) {
