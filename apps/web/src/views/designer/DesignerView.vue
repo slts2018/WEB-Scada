@@ -122,6 +122,12 @@ watch(
 
 const newVisible = ref(false)
 const openVisible = ref(false)
+const openLoading = ref(false)
+const openLoadingId = ref('')
+const openLoadingName = ref('')
+const openPhase = ref<'document' | 'publish' | 'list'>('document')
+const openElapsed = ref(0)
+let openElapsedTimer = 0
 const saveAsVisible = ref(false)
 const exportPackageVisible = ref(false)
 const importNameVisible = ref(false)
@@ -634,15 +640,49 @@ async function onOpenList() {
   openVisible.value = true
 }
 
+function stopOpenElapsed() {
+  if (openElapsedTimer) {
+    window.clearInterval(openElapsedTimer)
+    openElapsedTimer = 0
+  }
+}
+
 async function openExisting(id: string) {
-  if (!(await project.openProject(id))) {
+  if (openLoading.value) return
+  const picked = project.projectList.find((item) => item.id === id)
+  openLoading.value = true
+  openLoadingId.value = id
+  openLoadingName.value = picked?.name ?? ''
+  openPhase.value = 'document'
+  openElapsed.value = 0
+  const started = Date.now()
+  stopOpenElapsed()
+  openElapsedTimer = window.setInterval(() => {
+    openElapsed.value = Math.floor((Date.now() - started) / 1000)
+  }, 500)
+  try {
+    const ok = await project.openProject(id, (phase) => {
+      openPhase.value = phase
+    })
+    if (!ok) {
+      ElMessage.error('打开失败')
+      log.error('打开工程失败', '设计端')
+      return
+    }
+    openVisible.value = false
+    ElMessage.success('已打开工程')
+    log.success(`已打开工程：${project.document.meta.name}`, '设计端')
+  } catch (err) {
     ElMessage.error('打开失败')
     log.error('打开工程失败', '设计端')
-    return
+    console.error(err)
+  } finally {
+    stopOpenElapsed()
+    openLoading.value = false
+    openLoadingId.value = ''
+    openLoadingName.value = ''
+    openPhase.value = 'document'
   }
-  openVisible.value = false
-  ElMessage.success('已打开工程')
-  log.success(`已打开工程：${project.document.meta.name}`, '设计端')
 }
 
 function requestRemoveExisting(id: string) {
@@ -1040,6 +1080,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  stopOpenElapsed()
   window.removeEventListener('keydown', onDesignerKeyDown, true)
   stopLiveTrendSampling?.()
   stopLiveTrendSampling = null
@@ -1241,6 +1282,11 @@ onUnmounted(() => {
   <OpenProjectDialog
     v-model="openVisible"
     :projects="project.projectList"
+    :loading="openLoading"
+    :loading-id="openLoadingId"
+    :loading-name="openLoadingName"
+    :phase="openPhase"
+    :elapsed="openElapsed"
     @open="openExisting"
     @remove="requestRemoveExisting"
   />

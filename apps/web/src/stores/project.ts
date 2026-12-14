@@ -2724,16 +2724,22 @@ log('script ready · ' + (context.trigger || 'try'))
     return document.value
   }
 
-  async function openProject(id: string): Promise<boolean> {
+  async function openProject(
+    id: string,
+    onProgress?: (phase: 'document' | 'publish' | 'list') => void,
+  ): Promise<boolean> {
+    onProgress?.('document')
     const doc = await loadProjectDocument(id)
     if (!doc) return false
     document.value = normalizeProjectDocument(doc)
     activePageId.value = doc.homePageId ?? doc.pages[0]?.id
     syncActiveLayerForPage(activePageId.value!)
+    onProgress?.('publish')
     published.value = await loadPublishPackage(id)
     selectedWidgetIds.value = []
     dirty.value = false
     clearHistory()
+    onProgress?.('list')
     await refreshList()
     return true
   }
