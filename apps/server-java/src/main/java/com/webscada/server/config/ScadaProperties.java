@@ -9,6 +9,7 @@ public class ScadaProperties {
   private final Auth auth = new Auth();
   private final Mcd4000 mcd4000 = new Mcd4000();
   private final Modbus modbus = new Modbus();
+  private final OpcUa opcua = new OpcUa();
 
   public Mysql getMysql() {
     return mysql;
@@ -28,6 +29,10 @@ public class ScadaProperties {
 
   public Modbus getModbus() {
     return modbus;
+  }
+
+  public OpcUa getOpcua() {
+    return opcua;
   }
 
   public static class Mysql {
@@ -328,6 +333,46 @@ public class ScadaProperties {
 
     public void setMaxFailBeforeCooldown(int maxFailBeforeCooldown) {
       this.maxFailBeforeCooldown = maxFailBeforeCooldown;
+    }
+  }
+
+  /** 设备协议 opcua：按变量 NodeId 轮询/写值，复用 Milo 驱动，不依赖 webscada.comm.enabled。 */
+  public static class OpcUa {
+    private boolean enabled = true;
+    private long pollMs = 1000;
+    private int connectTimeoutMs = 2000;
+    private int responseTimeoutMs = 3000;
+
+    public boolean isEnabled() {
+      return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+      this.enabled = enabled;
+    }
+
+    public long getPollMs() {
+      return pollMs;
+    }
+
+    public void setPollMs(long pollMs) {
+      this.pollMs = pollMs;
+    }
+
+    public int getConnectTimeoutMs() {
+      return connectTimeoutMs;
+    }
+
+    public void setConnectTimeoutMs(int connectTimeoutMs) {
+      this.connectTimeoutMs = connectTimeoutMs;
+    }
+
+    public int getResponseTimeoutMs() {
+      return responseTimeoutMs;
+    }
+
+    public void setResponseTimeoutMs(int responseTimeoutMs) {
+      this.responseTimeoutMs = responseTimeoutMs;
     }
   }
 }

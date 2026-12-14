@@ -55,6 +55,12 @@ webscada:
     max-fail-before-cooldown: ${MODBUS_MAX_FAIL_BEFORE_COOLDOWN:3}
     # 逐点成功 DEBUG；掉线/写值/点失败仍走 INFO/WARN
     trace: ${MODBUS_TRACE:false}
+  # 设备协议 opcua：按变量 NodeId 读点/写值。默认匿名 + SecurityPolicy=None。
+  opcua:
+    enabled: 
+    poll-ms: 
+    connect-timeout-ms: 
+    response-timeout-ms:  
   # 通信骨架默认关闭，避免没有链路配置时启动失败。打开后才会拉起 Supervisor。
   comm:
     enabled: false

@@ -7,6 +7,7 @@ import com.webscada.server.comm.config.CommProperties;
 import com.webscada.server.comm.config.DataPoint;
 import com.webscada.server.db.InfluxHolder;
 import com.webscada.server.device.modbus.ModbusTagIo;
+import com.webscada.server.device.opcua.OpcUaTagIo;
 
 import com.webscada.server.mock.MockTagData;
 
@@ -81,6 +82,8 @@ public class TagRuntimeService {
 
   private final ObjectProvider<ModbusTagIo> modbusIoProvider;
 
+  private final ObjectProvider<OpcUaTagIo> opcuaIoProvider;
+
   @Autowired(required = false)
   private ObjectProvider<CommsEventLogService> commsEventLog;
 
@@ -134,6 +137,8 @@ public class TagRuntimeService {
 
       ObjectProvider<ModbusTagIo> modbusIo,
 
+      ObjectProvider<OpcUaTagIo> opcuaIo,
+
       CommProperties commProperties) {
 
     this(
@@ -144,6 +149,7 @@ public class TagRuntimeService {
         alarms,
         comm,
         modbusIo,
+        opcuaIo,
         null,
         commProperties != null && commProperties.isAllowWrite());
 
@@ -167,6 +173,8 @@ public class TagRuntimeService {
 
       ObjectProvider<ModbusTagIo> modbusIoProvider,
 
+      ObjectProvider<OpcUaTagIo> opcuaIoProvider,
+
       CommFacade commOverride,
 
       boolean commAllowWrite) {
@@ -184,6 +192,8 @@ public class TagRuntimeService {
     this.commProvider = commProvider;
 
     this.modbusIoProvider = modbusIoProvider;
+
+    this.opcuaIoProvider = opcuaIoProvider;
 
     this.commOverride = commOverride;
 
@@ -204,7 +214,7 @@ public class TagRuntimeService {
 
   public static TagRuntimeService memory(CommFacade comm) {
 
-    return new TagRuntimeService(null, null, null, null, null, null, null, comm, false);
+    return new TagRuntimeService(null, null, null, null, null, null, null, null, comm, false);
 
   }
 
@@ -487,6 +497,13 @@ public class TagRuntimeService {
       return WriteResult.ok(next);
     }
 
+    if (isOpcUaDriven(meta)) {
+      WriteResult opcuaOut = writeOpcUa(meta, normalized);
+      if (!opcuaOut.ok()) return opcuaOut;
+      TagValue next = setTagValue(tagId, normalized, "Good");
+      return WriteResult.ok(next);
+    }
+
     TagValue next = setTagValue(tagId, normalized, "Good");
 
     return WriteResult.ok(next);
@@ -548,6 +565,25 @@ public class TagRuntimeService {
       io.invalidateOnError(meta.deviceId(), e);
       String msg = e.getMessage() == null ? e.toString() : e.getMessage();
       return WriteResult.fail("modbus write failed: " + msg);
+    }
+  }
+
+  private boolean isOpcUaDriven(TagMeta meta) {
+    if (meta == null || opcuaIoProvider == null) return false;
+    OpcUaTagIo io = opcuaIoProvider.getIfAvailable();
+    return io != null && io.drivesDevice(meta.deviceId());
+  }
+
+  private WriteResult writeOpcUa(TagMeta meta, Object value) {
+    OpcUaTagIo io = opcuaIoProvider == null ? null : opcuaIoProvider.getIfAvailable();
+    if (io == null) return WriteResult.fail("opcua io unavailable");
+    try {
+      io.write(meta, value);
+      return WriteResult.ok(null);
+    } catch (Exception e) {
+      io.invalidateOnError(meta.deviceId(), e);
+      String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+      return WriteResult.fail("opcua write failed: " + msg);
     }
   }
 

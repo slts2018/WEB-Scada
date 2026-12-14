@@ -48,6 +48,16 @@ public class DeviceStatusService {
     if ("mock".equals(protocol)) {
       return new DeviceLinkStatus(id, true, "online", null, "模拟设备");
     }
+    if ("opcua".equals(protocol) || "opc-ua".equals(protocol) || "opc_ua".equals(protocol)) {
+      if (!props.getOpcua().isEnabled()) {
+        return new DeviceLinkStatus(id, false, "offline", null, "采集未启用");
+      }
+      DeviceLinkStatus knownUa = reported.get(id);
+      if (knownUa == null) {
+        return new DeviceLinkStatus(id, false, "unknown", null, "尚未检测");
+      }
+      return knownUa;
+    }
     if ("mcd4000".equals(protocol)) {
       if (!mcdEnabled) {
         return new DeviceLinkStatus(id, false, "offline", null, "采集未启用");
