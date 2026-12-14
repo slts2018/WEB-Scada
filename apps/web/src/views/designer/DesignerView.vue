@@ -56,6 +56,11 @@ const router = useRouter()
 const project = useProjectStore()
 const log = useOutputLogStore()
 
+function openUserManual() {
+  // public/manual/index.html 为静态页，不走 vue-router
+  window.open(import.meta.env.BASE_URL + 'manual/index.html', '_blank', 'noopener')
+}
+
 function openLogManager() {
   const href = router.resolve({ name: 'logs' }).href
   window.open(href, 'scada-logs')
@@ -1189,6 +1194,7 @@ onUnmounted(() => {
           <el-dropdown-menu>
             <el-dropdown-item @click="dbSettingsVisible = true">数据库配置</el-dropdown-item>
             <el-dropdown-item @click="openLogManager">日志管理</el-dropdown-item>
+            <el-dropdown-item @click="openUserManual">使用说明书</el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>

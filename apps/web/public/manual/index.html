@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Web_SCADA 使用说明书</title>
+<style>
+:root{--bg:#f5f7fa;--panel:#fff;--text:#1f2933;--muted:#616e7c;--accent:#1d6fd1;--border:#d9e2ec;--hl:#ffe58f;}
+*{box-sizing:border-box;} html{scroll-behavior:smooth;}
+body{margin:0;font-family:"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;background:var(--bg);color:var(--text);line-height:1.75;font-size:15px;}
+.layout{display:grid;grid-template-columns:280px 1fr;min-height:100vh;}
+aside{position:sticky;top:0;height:100vh;overflow:auto;background:var(--panel);border-right:1px solid var(--border);padding:18px 12px 32px;}
+aside .brand{font-size:16px;font-weight:700;margin:0 6px 12px;}
+.search{width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--border);font-size:14px;margin-bottom:6px;}
+.hit-count{font-size:12px;color:var(--muted);margin:0 4px 8px;min-height:1.2em;}
+.hit-count button{margin-left:6px;font-size:12px;border:1px solid var(--border);background:#fff;border-radius:4px;cursor:pointer;}
+.toc a{display:block;text-decoration:none;color:var(--muted);padding:4px 8px;border-radius:5px;font-size:14px;}
+.toc a:hover,.toc a.active{background:#e6f0fb;color:var(--accent);}
+.toc .lv1{font-weight:700;color:var(--text);font-size:15px;}
+.toc .lv2{font-weight:600;color:var(--text);margin-top:6px;}
+.toc .lv3{padding-left:22px;font-size:13px;}
+main{padding:30px 44px 90px;max-width:980px;background:var(--panel);}
+h1{font-size:28px;margin:0 0 14px;}
+h2{font-size:22px;margin:38px 0 12px;padding-top:12px;border-top:1px solid var(--border);}
+h3{font-size:17px;margin:24px 0 8px;color:#153e75;}
+p{margin:8px 0;}
+code{background:#eef2f6;padding:1px 6px;border-radius:4px;font-size:.92em;}
+blockquote{margin:12px 0;padding:10px 14px;border-left:4px solid #d97706;background:#fff8eb;border-radius:0 6px 6px 0;}
+ul,ol{padding-left:1.6em;margin:8px 0;} li{margin:4px 0;}
+.table-wrap{overflow-x:auto;margin:12px 0;}
+table{border-collapse:collapse;width:100%;font-size:14px;}
+th,td{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top;}
+th{background:#eef2f6;} tr:nth-child(even) td{background:#fafbfc;}
+mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;}
+mark.cur{background:#ffb15c;outline:2px solid #ff9f43;}
+@media (max-width:860px){.layout{grid-template-columns:1fr;} aside{position:relative;height:auto;} main{padding:20px;}}
+@media print{aside{display:none;} .layout{display:block;} main{max-width:none;}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside>
+<p class="brand">Web_SCADA 使用说明书</p>
+<input class="search" id="q" type="search" placeholder="搜索说明书…" autocomplete="off" />
+<div class="hit-count" id="hitCount"></div>
+<nav class="toc" id="toc">
+<a class="lv1" href="#sec-1-Web_SCADA-使用说明书" data-id="sec-1-Web_SCADA-使用说明书">Web_SCADA 使用说明书</a>
+<a class="lv2" href="#sec-2-1-快速上手" data-id="sec-2-1-快速上手">1 快速上手</a>
+<a class="lv2" href="#sec-3-2-认识设计端" data-id="sec-3-2-认识设计端">2 认识设计端</a>
+<a class="lv3" href="#sec-4-2-1-顶栏菜单" data-id="sec-4-2-1-顶栏菜单">2.1 顶栏菜单</a>
+<a class="lv3" href="#sec-5-2-2-界面布局" data-id="sec-5-2-2-界面布局">2.2 界面布局</a>
+<a class="lv3" href="#sec-6-2-3-常用快捷键" data-id="sec-6-2-3-常用快捷键">2.3 常用快捷键</a>
+<a class="lv2" href="#sec-7-3-工程管理" data-id="sec-7-3-工程管理">3 工程管理</a>
+<a class="lv3" href="#sec-8-3-1-新建工程" data-id="sec-8-3-1-新建工程">3.1 新建工程</a>
+<a class="lv3" href="#sec-9-3-2-打开工程与加载进度" data-id="sec-9-3-2-打开工程与加载进度">3.2 打开工程与加载进度</a>
+<a class="lv3" href="#sec-10-3-3-保存与自动保存" data-id="sec-10-3-3-保存与自动保存">3.3 保存与自动保存</a>
+<a class="lv3" href="#sec-11-3-4-另存为" data-id="sec-11-3-4-另存为">3.4 另存为</a>
+<a class="lv3" href="#sec-12-3-5-工程属性" data-id="sec-12-3-5-工程属性">3.5 工程属性</a>
+<a class="lv2" href="#sec-13-4-工程包与网站包" data-id="sec-13-4-工程包与网站包">4 工程包与网站包</a>
+<a class="lv3" href="#sec-14-4-1-导出工程包" data-id="sec-14-4-1-导出工程包">4.1 导出工程包</a>
+<a class="lv3" href="#sec-15-4-2-导入工程包" data-id="sec-15-4-2-导入工程包">4.2 导入工程包</a>
+<a class="lv3" href="#sec-16-4-3-导出网站包" data-id="sec-16-4-3-导出网站包">4.3 导出网站包</a>
+<a class="lv2" href="#sec-17-5-页面" data-id="sec-17-5-页面">5 页面</a>
+<a class="lv2" href="#sec-18-6-2D-组态" data-id="sec-18-6-2D-组态">6 2D 组态</a>
+<a class="lv3" href="#sec-19-6-1-控件库" data-id="sec-19-6-1-控件库">6.1 控件库</a>
+<a class="lv3" href="#sec-20-6-2-放置和编辑图元" data-id="sec-20-6-2-放置和编辑图元">6.2 放置和编辑图元</a>
+<a class="lv3" href="#sec-21-6-3-动画连接" data-id="sec-21-6-3-动画连接">6.3 动画连接</a>
+<a class="lv2" href="#sec-22-7-3D-组态" data-id="sec-22-7-3D-组态">7 3D 组态</a>
+<a class="lv3" href="#sec-23-7-1-导入和放置模型" data-id="sec-23-7-1-导入和放置模型">7.1 导入和放置模型</a>
+<a class="lv3" href="#sec-24-7-2-场景和对象属性" data-id="sec-24-7-2-场景和对象属性">7.2 场景和对象属性</a>
+<a class="lv3" href="#sec-25-7-3-管道流动" data-id="sec-25-7-3-管道流动">7.3 管道流动</a>
+<a class="lv2" href="#sec-26-8-变量与设备" data-id="sec-26-8-变量与设备">8 变量与设备</a>
+<a class="lv3" href="#sec-27-8-1-设备通道" data-id="sec-27-8-1-设备通道">8.1 设备通道</a>
+<a class="lv3" href="#sec-28-8-2-变量表" data-id="sec-28-8-2-变量表">8.2 变量表</a>
+<a class="lv2" href="#sec-29-9-报警" data-id="sec-29-9-报警">9 报警</a>
+<a class="lv3" href="#sec-30-9-1-配置报警" data-id="sec-30-9-1-配置报警">9.1 配置报警</a>
+<a class="lv3" href="#sec-31-9-2-画面上的报警" data-id="sec-31-9-2-画面上的报警">9.2 画面上的报警</a>
+<a class="lv2" href="#sec-32-10-趋势与历史" data-id="sec-32-10-趋势与历史">10 趋势与历史</a>
+<a class="lv3" href="#sec-33-10-1-历史趋势" data-id="sec-33-10-1-历史趋势">10.1 历史趋势</a>
+<a class="lv3" href="#sec-34-10-2-运行端趋势工具栏" data-id="sec-34-10-2-运行端趋势工具栏">10.2 运行端趋势工具栏</a>
+<a class="lv2" href="#sec-35-11-脚本" data-id="sec-35-11-脚本">11 脚本</a>
+<a class="lv2" href="#sec-36-12-资源" data-id="sec-36-12-资源">12 资源</a>
+<a class="lv2" href="#sec-37-13-进入运行端" data-id="sec-37-13-进入运行端">13 进入运行端</a>
+<a class="lv2" href="#sec-38-14-日志" data-id="sec-38-14-日志">14 日志</a>
+<a class="lv2" href="#sec-39-15-常见操作速查" data-id="sec-39-15-常见操作速查">15 常见操作速查</a>
+</nav>
+</aside>
+<main id="content">
+<h1 id="sec-1-Web_SCADA-使用说明书">Web_SCADA 使用说明书</h1>
+<p>本说明书面向现场操作人员和工程组态人员，按完成一个工程的顺序介绍 Web_SCADA 的使用方法。软件分为两个部分：</p>
+<ul><li><strong>设计端</strong>：新建和编辑工程、绘制 2D 画面、搭建 3D 场景、配置变量和设备、发布并进入运行。</li><li><strong>运行端</strong>：打开已发布的画面，实时查看数据、查看趋势和报警、进行操作。</li></ul>
+<p>文中「A → B」表示先点菜单 A，再点其中的 B。</p>
+<h2 id="sec-2-1-快速上手">1 快速上手</h2>
+<p>第一次使用时，按下面的顺序操作：</p>
+<ol><li>在设计端点 <strong>文件 → 新建工程</strong>，填写工程名称。</li><li>在 <strong>变量/设备</strong> 中新建设备，再新建变量，把变量对应到设备的测点地址。</li><li>在左侧「页面」面板点 <strong>+2D</strong> 或 <strong>+3D</strong> 新建页面。</li><li>从右侧控件库或模型库把图元、模型放到画面上。</li><li>选中图元，配置动画连接或流动效果，把它和变量关联起来。</li><li>点 <strong>文件 → 保存</strong>。</li><li>点工具栏上的 <strong>运行</strong>，在运行端查看效果。</li></ol>
+<h2 id="sec-3-2-认识设计端">2 认识设计端</h2>
+<h3 id="sec-4-2-1-顶栏菜单">2.1 顶栏菜单</h3>
+<div class="table-wrap"><table><thead><tr><th>菜单</th><th>包含的功能</th></tr></thead><tbody><tr><td>文件</td><td>新建工程、打开工程、保存、另存为、导出工程包、导出网站包、导入工程包、工程属性</td></tr><tr><td>编辑</td><td>撤销、重做、复制、剪切、粘贴、复制副本、删除、全选、锁定/解锁、组合、解组</td></tr><tr><td>视图</td><td>显示或隐藏左栏、右栏、输出栏</td></tr><tr><td>变量/设备</td><td>打开「变量 / 设备」窗口</td></tr><tr><td>资源</td><td>打开「资源管理」窗口</td></tr><tr><td>脚本</td><td>打开脚本编辑</td></tr><tr><td>系统</td><td>数据库配置、日志管理</td></tr></tbody></table></div>
+<h3 id="sec-5-2-2-界面布局">2.2 界面布局</h3>
+<ul><li><strong>工具栏</strong>：2D 页面和 3D 页面的工具栏不同，都有 <strong>运行</strong> 按钮。2D 工具栏提供对齐、等距分布、图层顺序、旋转、组合、可见、锁定、实时预览、网格吸附、显示网格；3D 工具栏提供平移、旋转、缩放手柄切换，对齐、均匀分布，以及适配场景、看选中、适配尺寸。</li><li><strong>左侧</strong>：上方是「页面」面板；下方是图层、对象浏览和属性面板。</li><li><strong>中间</strong>：2D 画布或 3D 场景。</li><li><strong>右侧</strong>：2D 页面显示控件库，3D 页面显示模型库。</li><li><strong>底部</strong>：输出栏和状态栏。状态栏显示工程名、未保存标记、自动保存状态、当前页面、选中数量、脚本数量和版本。</li></ul>
+<h3 id="sec-6-2-3-常用快捷键">2.3 常用快捷键</h3>
+<div class="table-wrap"><table><thead><tr><th>操作</th><th>快捷键</th></tr></thead><tbody><tr><td>撤销</td><td>Ctrl+Z</td></tr><tr><td>重做</td><td>Ctrl+Y 或 Ctrl+Shift+Z</td></tr><tr><td>复制 / 剪切 / 粘贴</td><td>Ctrl+C / Ctrl+X / Ctrl+V</td></tr><tr><td>复制副本</td><td>Ctrl+D</td></tr><tr><td>删除</td><td>Del</td></tr><tr><td>全选</td><td>Ctrl+A</td></tr><tr><td>锁定/解锁</td><td>Ctrl+L</td></tr><tr><td>组合 / 解组</td><td>Ctrl+G / Ctrl+Shift+G</td></tr><tr><td>多选</td><td>Ctrl 或 Shift + 左键</td></tr></tbody></table></div>
+<h2 id="sec-7-3-工程管理">3 工程管理</h2>
+<h3 id="sec-8-3-1-新建工程">3.1 新建工程</h3>
+<ol><li>点 <strong>文件 → 新建工程</strong>。</li><li>填写「名称」（最多 99 个字），「描述」可选。「存储」显示工程保存的位置，不能修改。</li><li>点 <strong>确定</strong>，提示「已新建工程（记得保存）」。</li></ol>
+<h3 id="sec-9-3-2-打开工程与加载进度">3.2 打开工程与加载进度</h3>
+<ol><li>点 <strong>文件 → 打开工程</strong>。</li><li>列表中列出已保存的工程，每项显示工程名、版本和最后更新时间。没有任何工程时显示「还没有已保存工程」。</li><li>点击要打开的工程。</li><li>打开过程中窗口上方显示「正在打开工程。加载完成前不能再选其他工程。」，并列出三个步骤：<strong>读取工程</strong>、<strong>读取发布包</strong>、<strong>刷新工程列表</strong>。期间列表和「关闭」按钮不可用。</li><li>加载完成后提示「已打开工程」。</li></ol>
+<p>列表每项右侧有 <strong>删除</strong>，可以删除不再需要的工程。删除前请确认该工程已经备份。</p>
+<h3 id="sec-10-3-3-保存与自动保存">3.3 保存与自动保存</h3>
+<ul><li>点 <strong>文件 → 保存</strong> 保存当前工程。有未保存修改时，「保存」后面带 * 号，状态栏显示「未保存」。</li><li>软件会自动保存，状态栏依次显示「待自动保存…」「自动保存中…」「已自动保存 时:分:秒」。自动保存失败时状态栏会显示失败原因。</li><li>当前工程有未保存的修改时，点「新建工程」或「打开工程」会弹出「未保存的更改」，可以选择「保存并继续」「不保存」或「取消」。</li></ul>
+<h3 id="sec-11-3-4-另存为">3.4 另存为</h3>
+<ol><li>点 <strong>文件 → 另存为</strong>。</li><li>默认名称为「原工程名 副本」，可以修改。</li><li>点 <strong>另存</strong>。软件会复制当前工程为新工程并保存，3D 模型等资源也会一起复制到新工程。</li></ol>
+<h3 id="sec-12-3-5-工程属性">3.5 工程属性</h3>
+<p>点 <strong>文件 → 工程属性</strong>，可以修改：</p>
+<div class="table-wrap"><table><thead><tr><th>项目</th><th>说明</th></tr></thead><tbody><tr><td>名称</td><td>工程名称</td></tr><tr><td>路径</td><td>工程保存位置，只读</td></tr><tr><td>描述</td><td>工程说明</td></tr><tr><td>运行时显示页面</td><td>进入运行端时首先打开的页面。不选时默认为「默认（当前编辑页）」</td></tr></tbody></table></div>
+<p>修改后点 <strong>确定</strong>。如果「运行时显示页面」指定的页面已被删除，进入运行时会提示，并打开当前编辑页。</p>
+<h2 id="sec-13-4-工程包与网站包">4 工程包与网站包</h2>
+<h3 id="sec-14-4-1-导出工程包">4.1 导出工程包</h3>
+<p>工程包用于备份工程，或把工程搬到另一台电脑。</p>
+<ol><li>点 <strong>文件 → 导出工程包</strong>。</li><li>在窗口中可以修改「工程名」和「文件名」。这里修改的工程名只写进工程包，不会改变当前打开的工程。</li><li>点 <strong>导出</strong>，文件下载到浏览器的「下载」文件夹，扩展名为 .webscada.zip。</li></ol>
+<p>工程包内包含页面、脚本、资源、设备、变量和报警。导出需要连接服务端，无法连接时会提示「导出需要连接服务端（含模型资源与设备变量）」。</p>
+<h3 id="sec-15-4-2-导入工程包">4.2 导入工程包</h3>
+<blockquote><strong>注意：</strong> 导入会用包内的设备、变量、报警整表替换本机配置，本机原有的设备、变量和报警会被删除。这是导入功能的正常行为，目的是让另一台电脑导入后可以直接采集。当前已保存的工程文件会保留。</blockquote>
+<p>操作步骤：</p>
+<ol><li>点 <strong>文件 → 导入工程包</strong>，选择 .webscada.zip 文件。</li><li>在「导入工程包」窗口中确认或修改工程名。默认使用包内工程名，并去掉重复的「(导入)」后缀。导入后会新建一个工程，不会覆盖当前工程编号。点 <strong>下一步</strong>。</li><li>选择导入方式：</li></ol>
+<ul><li><strong>备份并导入</strong>：先把当前工程（含模型）打包下载到浏览器的「下载」文件夹，再导入。推荐使用这种方式。</li><li><strong>直接导入</strong>：不备份。软件会再次确认「不备份就直接导入」，点 <strong>仍要导入</strong> 才继续。这种方式导入后，本机原来的设备、变量和报警无法恢复。</li><li>关闭提示框则取消导入。</li></ul>
+<ol><li>导入过程中会显示进度：备份当前工程（选择备份时）、上传工程包、解压资源、打开工程。请留在此窗口，不要点击设计端的其他位置。</li><li>完成后提示「已导入为新工程：工程名（已用包内设备/变量替换本机）」。</li></ol>
+<p>如果当前工程备份失败，软件会询问是否仍继续导入，请先确认是否需要保留本机配置。文件不正确时提示「导入失败，请确认是 .webscada.zip 工程包」。导入需要连接服务端。</p>
+<p>导入前，如果本机还有其他工程用到本机的设备和变量，请先导出这些工程的工程包，以免它们的设备和变量在替换后丢失。</p>
+<h3 id="sec-16-4-3-导出网站包">4.3 导出网站包</h3>
+<p>网站包用于在没有设计端的电脑上独立运行画面。</p>
+<ol><li>点 <strong>文件 → 导出网站包</strong>。</li><li>软件依次执行：<strong>保存工程</strong>、<strong>发布画面</strong>、<strong>打包网站</strong>、<strong>下载文件</strong>，并显示进度和已用时间。</li><li>下载完成后，在目标电脑上解压，运行 start.bat，其他电脑通过「IP:8787/runtime」访问运行端。</li></ol>
+<p>导出网站需要连接服务端。</p>
+<h2 id="sec-17-5-页面">5 页面</h2>
+<p>左侧「页面」面板列出工程中的所有页面。</p>
+<ul><li>点 <strong>+2D</strong> 新建 2D 页面，点 <strong>+3D</strong> 新建 3D 页面，在「新建页面」窗口中填写名称等设置。</li><li>点击页面名称切换到该页面。</li><li>每个页面右侧的按钮：</li><li><strong>设为首页</strong>：把该页面设为首页。</li><li><strong>上移 / 下移</strong>：调整页面顺序。</li><li><strong>存为模板</strong>：把页面存为模板。</li><li><strong>页面设置</strong>：修改页面名称、尺寸和背景。</li><li><strong>复制</strong>：复制页面。</li><li><strong>删除</strong>：删除页面，删除前会确认。</li><li>「页面模板」列出已保存的模板，点 <strong>+</strong> 可以从模板新建页面。</li></ul>
+<h2 id="sec-18-6-2D-组态">6 2D 组态</h2>
+<h3 id="sec-19-6-1-控件库">6.1 控件库</h3>
+<p>右侧控件库按分类提供图元：</p>
+<div class="table-wrap"><table><thead><tr><th>分类</th><th>内容</th></tr></thead><tbody><tr><td>控件</td><td>显示（数值、仪表）、操作（开关）</td></tr><tr><td>设备</td><td>工艺设备：阀门、泵、指示灯、罐、管道</td></tr><tr><td>图表</td><td>趋势（历史趋势）、报警（实时报警、历史报警）</td></tr><tr><td>素材</td><td>图片、3D 场景</td></tr><tr><td>图形</td><td>基本图形（矩形、圆角矩形、圆）、线条（直线、折线、多边形）、文字（文本、按钮）</td></tr><tr><td>组件</td><td>图库符号</td></tr><tr><td>图表类型目录</td><td>折线图、面积图、柱状图、条形图、饼环图、散点图、雷达图、关系图、桑基图、仪表盘、地图、热力图</td></tr></tbody></table></div>
+<h3 id="sec-20-6-2-放置和编辑图元">6.2 放置和编辑图元</h3>
+<ol><li>在右侧控件库中选择图元，放到当前页面。</li><li>选中图元后，在属性面板中按分类修改位置、大小、颜色、文字等属性。</li><li>多选图元时，可用工具栏对齐、等距分布、组合。</li></ol>
+<h3 id="sec-21-6-3-动画连接">6.3 动画连接</h3>
+<p>动画连接把图元的外观或动作和变量关联起来。选中图元，在画布上右键点 <strong>动画连接</strong>，或在属性面板中打开动画连接。</p>
+<p>可以绑定的属性包括：文本、值/状态、填充色、描边色、可见、透明度、位置、旋转等。还可以配置：</p>
+<ul><li><strong>颜色分段</strong>：按变量值所在的条件（等于、不等于、大于、大于等于、小于、小于等于）显示不同颜色。</li><li><strong>闪烁</strong>：按条件让图元闪烁。</li><li><strong>写值</strong>：运行端点击图元时写入绑定变量，模拟量和字符串会弹出输入框。</li><li><strong>拖拽写</strong>：运行端拖拽图元，按拖动距离写入变量。可以同时配置同方向的移动动画，以便画面回显。</li><li><strong>使能</strong>：按变量控制图元在运行端是否可以点击或拖拽。</li></ul>
+<h2 id="sec-22-7-3D-组态">7 3D 组态</h2>
+<h3 id="sec-23-7-1-导入和放置模型">7.1 导入和放置模型</h3>
+<ol><li>打开 3D 页面，右侧显示模型库。</li><li>点 <strong>导入 GLB / GLTF / OBJ / FBX / STL</strong> 选择模型文件。导入后模型会按尺寸自动缩放。同名模型不能重复导入。</li><li>把模型放到场景中，用工具栏的平移（W）、旋转（E）、缩放（R）手柄调整位置。</li></ol>
+<h3 id="sec-24-7-2-场景和对象属性">7.2 场景和对象属性</h3>
+<p>没有选中模型时，左侧属性面板按分类编辑本页场景：背景、页面地面、网格、灯光、默认视角与运行时操作限位。</p>
+<ul><li><strong>页面地面</strong>：可以开启页面级地面，预设有草地、水泥地面、环氧地坪、地砖、沥青，也可用自定义纹理。大地面不能在场景中点选，请用位置和旋转数值来对齐。</li><li><strong>地面板</strong>：可以在同一页拼接多块地面。</li></ul>
+<p>选中模型时，属性面板编辑该模型：</p>
+<ul><li><strong>材质</strong>：颜色、金属度、粗糙度、透明度、各类贴图。</li><li><strong>液位</strong>：给罐体添加液体，液位由变量驱动（0%~100%）。变量缺失或质量差时液体隐藏。</li><li><strong>流动</strong>：见 7.3 节。</li><li><strong>动画连接</strong>：位移、颜色、拖拽写、属性绑定、事件等。</li></ul>
+<p>3D 场景中还可以放置面板，面板可以显示 2D 画面内容，始终朝向相机。</p>
+<h3 id="sec-25-7-3-管道流动">7.3 管道流动</h3>
+<p>管道流动在管壁上显示滚动的箭头，速度由变量驱动。</p>
+<ol><li>选中管道模型，在左侧属性面板的「流动」一栏点 <strong>添加流动效果…</strong>（已有流动时为 <strong>流动配置…</strong>）。</li><li>在「驱动变量」中选择流量或状态变量。必须先选变量，下面的参数才能修改。</li><li>设置 <strong>量程</strong>，即变量的取值范围。</li><li>根据需要打开 <strong>用变量正负控制方向</strong>，见下表。</li><li>设置 <strong>基准速度</strong>（变量满量程时的滚动速度，米/秒）。</li><li>设置 <strong>流动方向</strong>：「正向」或「反向」。反向会沿流向轴翻转箭头运动方向。</li><li>在「箭头样式」中选择贴皮箭头、浮空箭头、管面斜箭、锥形箭头或条纹，并调整相应的宽度、长度、不透明度等。</li><li>在「节奏与颜色」中设置间隔、箭头颜色、流向轴。直管的流向轴用「自动（最长轴）」即可；弯管或方向不对时再手动指定 X、Y、Z。</li><li>需要时勾选 <strong>选中所有同模型对象（管网批量）</strong>，一次写入所有同模型的管道。</li><li>点 <strong>确定</strong> 写入并关闭。要去掉流动，点 <strong>删除流动效果</strong>。</li></ol>
+<p><strong>运行时的流动规则：</strong></p>
+<div class="table-wrap"><table><thead><tr><th>变量情况</th><th>未打开「用变量正负控制方向」</th><th>打开「用变量正负控制方向」</th></tr></thead><tbody><tr><td>值为正</td><td>按大小正向流动</td><td>正向流动</td></tr><tr><td>值为 0</td><td>停流，隐藏箭头</td><td>停流，隐藏箭头</td></tr><tr><td>值为负</td><td>停流，隐藏箭头</td><td>反向流动，速度按大小变化</td></tr><tr><td>测点质量坏</td><td>停流，隐藏箭头</td><td>停流，隐藏箭头</td></tr></tbody></table></div>
+<ul><li>未打开时，量程映射到速度系数 0~1，变量为 0 即停流。负值只表示停止，不会显示箭头。</li><li>打开时，量程下限对应反向满速，上限对应正向满速，中间为 0 停流。例如量程 -100~100，变量为 -50 时反向流动。</li><li>「反向」仍然是该管道的正向基准，最终方向和箭尖由速度与系数的符号决定。</li><li>同一画面中，打开了正负控制的管道在负值时会反向流动并显示箭头，这是正常现象。</li></ul>
+<h2 id="sec-26-8-变量与设备">8 变量与设备</h2>
+<p>点顶栏 <strong>变量/设备</strong>，打开「变量 / 设备」窗口，有「变量表」和「设备通道」两个页签。</p>
+<h3 id="sec-27-8-1-设备通道">8.1 设备通道</h3>
+<p>「设备通道」页签列出设备的名称、设备 ID、协议、通道、是否启用和状态，并提供 <strong>立即检测</strong>、<strong>刷新</strong>、<strong>新建设备</strong>。</p>
+<p>新建设备步骤：</p>
+<ol><li>点 <strong>新建设备</strong>。</li><li>填写「名称」，选择「协议」。设备 ID 由系统自动生成，创建后不能修改。</li><li>按协议填写连接参数，见下表。</li><li>可以填写「描述」，勾选「启用」。</li><li>点 <strong>测试连接</strong> 检查连接。</li><li>点 <strong>保存</strong>。</li></ol>
+<div class="table-wrap"><table><thead><tr><th>协议</th><th>连接参数</th></tr></thead><tbody><tr><td>Mock（模拟设备）</td><td>不用填连接。采样和变化规则在变量的「模拟」页中配置</td></tr><tr><td>Modbus TCP / Modbus UDP</td><td>主机、端口（默认 502）、备用主机、备用端口、字排序、双字排序</td></tr><tr><td>OPC UA</td><td>Endpoint，例如 opc.tcp://192.168.1.10:4840</td></tr><tr><td>MQTT</td><td>Broker、端口（默认 1883）、Topic</td></tr><tr><td>HTTP</td><td>Base URL</td></tr><tr><td>MCD4000（数据中台）</td><td>Base URL、DeviceId（4000 序列号）、UnitId（可空）、数据源（振动、PLC、ARM）。只查询，写值不会下发现场</td></tr><tr><td>MCD4000（MQTT）</td><td>Broker、端口（默认 1883）、网关序列号、用户名（可选）、密码（可选）。只订阅采集，不写值</td></tr><tr><td>其他</td><td>连接串</td></tr></tbody></table></div>
+<p>Modbus 备用主机：连续 3 次轮询整批都没有好点时，切换到备用地址。切换到备用后，只要备用通着就不会切回主地址。备用主机留空则只使用主主机。</p>
+<h3 id="sec-28-8-2-变量表">8.2 变量表</h3>
+<p>「变量表」页签显示变量的分组、名称、类型、设备、地址、当前值、质量和读写，并提供按分组筛选、<strong>刷新</strong>、<strong>导出 CSV</strong>、<strong>导出 JSON</strong>、<strong>导入</strong>、<strong>新建变量</strong>。导入时请使用本软件导出的 JSON 或 CSV 文件。</p>
+<p>新建变量步骤：</p>
+<ol><li>点 <strong>新建变量</strong>。</li><li>在「基本」页填写名称、分组、类型、单位、小数位。</li><li>选择「设备（必填）」。地址格式随设备协议变化，更换设备会重置地址。</li><li>按协议填写地址，见下表。</li><li>设置「读写」：勾选「可写（允许运行端写值）」后，运行端可以写入该变量。</li><li>布尔变量可以设置 ON 文本和 OFF 文本，只改变画面和报警中显示的文字。</li><li>设置「扫描周期（毫秒）」，最小 50 毫秒。可以打开「按周期合并推送」并设置推送周期。</li><li>点 <strong>保存</strong>。新建的变量要先保存，才能在「报警」页配置报警。</li></ol>
+<div class="table-wrap"><table><thead><tr><th>设备协议</th><th>地址填写</th></tr></thead><tbody><tr><td>Mock</td><td>在「模拟」页设置模拟键、仿真类型、周期、上下限等</td></tr><tr><td>Modbus</td><td>「类型(区)」选择寄存器区；「地址」填从 0 起的偏移，例如 18448；「长度(字)」留空按类型默认；需要读某一位时填「位数」0~15</td></tr><tr><td>OPC UA</td><td>NodeId，例如 ns=2;s=Tank.Level 或 i=2258</td></tr><tr><td>MQTT</td><td>本变量的主题</td></tr><tr><td>HTTP</td><td>路径或 JSON Path，例如 /tags/level、$.data.value</td></tr><tr><td>MCD4000（数据中台）</td><td>Sensors 项和 Fields 项，例如 Motor_CE_X、p_1X</td></tr><tr><td>MCD4000（MQTT）</td><td>传感器（可空，或填 devSn、振动传感器名）和点名/Field，例如 V100、Q0.1、Gap</td></tr><tr><td>其他</td><td>自定义地址</td></tr></tbody></table></div>
+<p>「历史」页设置变量的存档方式：</p>
+<div class="table-wrap"><table><thead><tr><th>存档方式</th><th>说明</th></tr></thead><tbody><tr><td>默认（写值时记录）</td><td>写值和质量变化记一条，模拟抖动不记</td></tr><tr><td>变化存</td><td>值变化达到死区就记一条；布尔和字符串任意变化都记</td></tr><tr><td>周期存</td><td>按存档周期记下当时的值，中间没有变化也会记</td></tr><tr><td>关闭</td><td>不再按值变化记历史，质量好坏切换时仍记一条</td></tr></tbody></table></div>
+<h2 id="sec-29-9-报警">9 报警</h2>
+<h3 id="sec-30-9-1-配置报警">9.1 配置报警</h3>
+<ol><li>在 <strong>变量/设备 → 变量表</strong> 中编辑变量，切到「报警」页。</li><li>填写名称、级别（提示、报警、故障）、种类、延时（秒）。</li><li>按种类填写条件：</li></ol>
+<ul><li>布尔变量：开报警或关报警。</li><li>数值变量：上下限报警（档位可选高高、高、低、低低，并填限值和死区）、目标报警（目标值、允许偏差、死区）、变化率报警（时间、变化量、死区）。</li><li>字符串变量：匹配报警或不匹配（失配）报警，填写比较文本。</li></ul>
+<ol><li>勾选「启用这条报警」，点 <strong>添加</strong>。已有报警可以编辑或删除。</li></ol>
+<p>报警配置需要连接服务端。如果变量类型刚改过，要先在「基本」页保存。</p>
+<h3 id="sec-31-9-2-画面上的报警">9.2 画面上的报警</h3>
+<p>在 2D 控件库「图表 → 报警」中，可以把实时报警或历史报警放到画面上。运行端的历史报警带有查询条，可以按开始和结束时间、关键字、事件（全部、触发、恢复、确认）、级别（提示、报警、故障）查询。</p>
+<h2 id="sec-32-10-趋势与历史">10 趋势与历史</h2>
+<h3 id="sec-33-10-1-历史趋势">10.1 历史趋势</h3>
+<ol><li>在 2D 控件库「图表 → 趋势」中，把历史趋势放到页面上。</li><li>在属性面板中添加曲线变量（最多 8 条），设置颜色和图例名。</li><li>设置打开时默认查询的时间范围，填写数字并选择秒、分钟、小时或天。不填时按图上变量最短的扫描周期自动估算。</li><li>设置取样方式：自动（按跨度和点数计算）、原始点（按真实记录）或固定间隔。</li><li>设置是否显示图内工具栏，以及是否允许在运行端修改时间区间。</li><li>可以勾选叠加（把几条曲线的值加在一起画），设置标题和字号。</li></ol>
+<h3 id="sec-34-10-2-运行端趋势工具栏">10.2 运行端趋势工具栏</h3>
+<p>运行端的历史趋势工具栏提供：</p>
+<ul><li><strong>间隔</strong>、<strong>开始</strong>、<strong>结束</strong>：设置查询条件。原始点模式下用 <strong>长度</strong> 滑条决定查看时长，最长为最短扫描周期 × 1200 点。修改后点 <strong>搜索</strong> 才查询。</li><li><strong>刷新</strong>、前移一个窗口、后移一个窗口、放大、缩小。</li><li><strong>点表</strong>：在图下显示数据表。</li><li><strong>导出 CSV</strong>。</li><li><strong>跳到报警</strong>：跳到报警发生的位置。</li><li><strong>最大化</strong> 和 <strong>快捷键</strong>：快捷键说明列出键盘和鼠标操作。</li></ul>
+<p>运行端工具栏上修改的时间和间隔只在当次有效，不会写回工程。</p>
+<h2 id="sec-35-11-脚本">11 脚本</h2>
+<ol><li>点顶栏 <strong>脚本</strong>。</li><li>点 <strong>新建</strong> 创建脚本，编写后点 <strong>保存</strong>。</li><li>点 <strong>挂到当前页</strong>，把脚本关联到当前页面。</li><li>需要定时执行时，勾选 <strong>周期调度</strong> 并填写间隔（毫秒），不小于 100 毫秒时在页面打开期间周期执行。</li><li>点 <strong>试跑</strong> 检查脚本，下方显示试跑结果和输出。</li><li>不需要的脚本可以 <strong>删除</strong>。</li></ol>
+<p>设计端不执行画面上的业务事件，事件在运行端生效。</p>
+<h2 id="sec-36-12-资源">12 资源</h2>
+<p>点顶栏 <strong>资源</strong> 打开「资源管理」。</p>
+<ul><li>窗口上方显示资源总数和未引用数量。</li><li>列表显示每个资源的预览、名称、类型和引用情况。</li><li><strong>替换</strong>：用新文件替换该资源。</li><li><strong>删除</strong>：删除资源。</li><li><strong>清理未引用</strong>：删除没有被任何地方引用的资源。</li></ul>
+<h2 id="sec-37-13-进入运行端">13 进入运行端</h2>
+<ol><li>在设计端点工具栏上的 <strong>运行</strong>。</li><li>运行端在新窗口中打开。如果在工程属性中设置了「运行时显示页面」，就打开该页面，否则打开当前编辑页。</li><li>运行端显示实时数据。配置了写值的图元可以点击或拖拽进行操作。</li></ol>
+<h2 id="sec-38-14-日志">14 日志</h2>
+<ul><li>设计端点 <strong>系统 → 日志管理</strong>，或在运行端点 <strong>日志</strong>，打开「日志管理」。</li><li>页面顶部显示日志文件位置。可以按开始和结束时间、级别（全部、信息、成功、警告、错误）、来源筛选，点 <strong>刷新</strong> 查询。</li><li>列表显示时间、级别、来源和内容，并显示总条数。</li><li>点 <strong>返回设计端</strong> 回到设计端。</li></ul>
+<h2 id="sec-39-15-常见操作速查">15 常见操作速查</h2>
+<div class="table-wrap"><table><thead><tr><th>要做的事</th><th>操作</th></tr></thead><tbody><tr><td>新建工程</td><td>文件 → 新建工程</td></tr><tr><td>打开已有工程</td><td>文件 → 打开工程，等待加载进度完成</td></tr><tr><td>设置运行时首先显示的页面</td><td>文件 → 工程属性 → 运行时显示页面</td></tr><tr><td>备份或搬迁工程</td><td>文件 → 导出工程包</td></tr><tr><td>在另一台电脑恢复工程</td><td>文件 → 导入工程包（会整表替换本机设备、变量和报警，推荐选「备份并导入」）</td></tr><tr><td>制作独立运行的网站</td><td>文件 → 导出网站包</td></tr><tr><td>连接 PLC</td><td>变量/设备 → 设备通道 → 新建设备，协议选 Modbus TCP 或 Modbus UDP</td></tr><tr><td>连接 OPC UA 服务器</td><td>新建设备，协议选 OPC UA，填 Endpoint；变量地址填 NodeId</td></tr><tr><td>配置报警</td><td>变量/设备 → 变量表 → 编辑变量 → 报警</td></tr><tr><td>让管道随流量显示流动</td><td>3D 页面选中管道 → 添加流动效果 → 选择变量</td></tr><tr><td>管道按流向正反流动</td><td>流动配置中打开「用变量正负控制方向」</td></tr><tr><td>查看历史曲线</td><td>2D 页面放历史趋势，绑定变量，运行端用工具栏查询</td></tr><tr><td>查看日志</td><td>系统 → 日志管理</td></tr></tbody></table></div>
+</main>
+</div>
+<script>
+(function(){
+  var q=document.getElementById('q'), content=document.getElementById('content'), hitCount=document.getElementById('hitCount'), toc=document.getElementById('toc');
+  var marks=[], cur=-1;
+  function clearMarks(){ content.querySelectorAll('mark').forEach(function(m){ m.parentNode.replaceChild(document.createTextNode(m.textContent||''), m); }); content.normalize(); marks=[]; cur=-1; }
+  function highlight(term){
+    var lower=term.toLowerCase();
+    var walker=document.createTreeWalker(content, NodeFilter.SHOW_TEXT, null);
+    var nodes=[]; var n;
+    while((n=walker.nextNode())){ if(n.nodeValue && n.nodeValue.toLowerCase().indexOf(lower)>=0) nodes.push(n); }
+    nodes.forEach(function(node){
+      var text=node.nodeValue, frag=document.createDocumentFragment(), pos=0, idx;
+      var low=text.toLowerCase();
+      while((idx=low.indexOf(lower,pos))>=0){
+        if(idx>pos) frag.appendChild(document.createTextNode(text.slice(pos,idx)));
+        var m=document.createElement('mark'); m.textContent=text.slice(idx, idx+term.length); frag.appendChild(m);
+        pos=idx+term.length;
+      }
+      if(pos<text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+      node.parentNode.replaceChild(frag,node);
+    });
+    marks=Array.prototype.slice.call(content.querySelectorAll('mark'));
+  }
+  function renderCount(){
+    if(!q.value.trim()){ hitCount.textContent=''; return; }
+    if(!marks.length){ hitCount.textContent='没有找到'; return; }
+    hitCount.innerHTML='找到 '+marks.length+' 处，第 '+(cur+1)+' 处 <button type="button" id="prev">上一处</button><button type="button" id="next">下一处</button>';
+    document.getElementById('prev').onclick=function(){show(cur-1);};
+    document.getElementById('next').onclick=function(){show(cur+1);};
+  }
+  function show(i){
+    if(!marks.length) return;
+    if(cur>=0 && marks[cur]) marks[cur].classList.remove('cur');
+    cur=(i+marks.length)%marks.length; marks[cur].classList.add('cur');
+    marks[cur].scrollIntoView({block:'center',behavior:'smooth'});
+    renderCount();
+  }
+  function run(){
+    var term=q.value.trim();
+    clearMarks();
+    var t=term.toLowerCase();
+    toc.querySelectorAll('a').forEach(function(a){ a.style.display = (!t || (a.textContent||'').toLowerCase().indexOf(t)>=0) ? '' : 'none'; });
+    if(!term){ renderCount(); return; }
+    highlight(term);
+    if(marks.length) show(0); else renderCount();
+  }
+  var timer=null;
+  q.addEventListener('input', function(){ clearTimeout(timer); timer=setTimeout(run,150); });
+  q.addEventListener('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); if(marks.length) show(e.shiftKey?cur-1:cur+1); } if(e.key==='Escape'){ q.value=''; run(); } });
+  var items=Array.prototype.slice.call(toc.querySelectorAll('a')).map(function(a){ return {a:a, el:document.getElementById(a.getAttribute('data-id'))}; });
+  function onScroll(){
+    var current=items[0];
+    items.forEach(function(it){ if(it.el && it.el.getBoundingClientRect().top<=90) current=it; });
+    items.forEach(function(it){ it.a.classList.toggle('active', it===current); });
+  }
+  window.addEventListener('scroll', onScroll, {passive:true}); onScroll();
+})();
+</script>
+</body>
+</html>
