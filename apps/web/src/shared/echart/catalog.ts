@@ -71,7 +71,6 @@ export const ECHART_PRESETS: EchartPreset[] = [
   { id: 'gauge-tech2', folder: '仪表盘', label: '蓝色科技2', family: 'gauge' },
   { id: 'gauge-tech3', folder: '仪表盘', label: '蓝色科技3', family: 'gauge' },
   { id: 'map-china', folder: '地图', label: '中国地图', family: 'map' },
-  { id: 'map-hubei', folder: '地图', label: '湖北地图', family: 'map' },
   { id: 'map-flow', folder: '地图', label: '地图流量', family: 'map' },
   { id: 'heatmap-cartesian', folder: '热力图', label: '笛卡尔热力图', family: 'heatmap' },
   { id: 'heatmap', folder: '热力图', label: '热力图', family: 'heatmap' },
@@ -81,6 +80,7 @@ const byId = new Map(ECHART_PRESETS.map((item) => [item.id, item]))
 
 /** 已从设计端图库下架，但仍要能渲染/显示已有图元名称。不要加入 ECHART_PRESETS。 */
 const ECHART_LEGACY_PRESETS: EchartPreset[] = [
+  { id: 'map-hubei', folder: '地图', label: '湖北地图', family: 'map' },
   { id: 'line-multi', folder: '折线图', label: '多折线图', family: 'line' },
   { id: 'line-trend', folder: '折线图', label: '折线趋势图', family: 'line' },
   { id: 'line-smooth-multi', folder: '折线图', label: '多曲线图', family: 'line' },
@@ -88,7 +88,7 @@ const ECHART_LEGACY_PRESETS: EchartPreset[] = [
 ]
 const legacyById = new Map(ECHART_LEGACY_PRESETS.map((item) => [item.id, item]))
 
-/** 图库/搜索/拖入只用这一份：下架的四类不在其中。 */
+/** 图库/搜索/拖入只用这一份：已下架的预设不在其中。 */
 export function findEchartPreset(id: string): EchartPreset | undefined {
   return byId.get(id)
 }
@@ -99,5 +99,5 @@ export function echartPresetLabel(id: string): string | undefined {
 }
 
 export function isMapPreset(id: string): boolean {
-  return byId.get(id)?.family === 'map'
+  return (byId.get(id)?.family ?? legacyById.get(id)?.family) === 'map'
 }
