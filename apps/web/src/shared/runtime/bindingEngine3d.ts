@@ -48,7 +48,10 @@ export function resolveObject3DFlow(
   const tag = getTag(link.tagId)
   const n = tag ? asNumber(tag.value) : null
   const bad = !tag || tag.quality === 'Bad' || tag.quality === 'Offline'
-  const factor = n === null || bad ? 0 : mapRange(n, link.inMin, link.inMax, link.outMin, link.outMax)
+  let factor = n === null || bad ? 0 : mapRange(n, link.inMin, link.inMax, link.outMin, link.outMax)
+  // 变量值为 0 表示没有流动：输入量程跨过 0（如 -100~100）而输出从 0 起（未开正负控制方向）时，
+  // 线性映射会把 0 算成中间系数，箭头不会消失；这里按值 0 直接停流。
+  if (n === 0) factor = 0
   return {
     factor,
     speed: Number(link.speed) || 0,
