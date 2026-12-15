@@ -167,6 +167,7 @@ mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;} mark.c
 <p>操作步骤：</p>
 <ol><li>点 <strong>文件 → 导入工程包</strong>，选择 .webscada.zip 文件。</li><li>在「导入工程包」窗口中确认或修改工程名。默认使用包内工程名，并去掉重复的「(导入)」后缀。导入后会新建一个工程，不会覆盖当前工程编号。点 <strong>下一步</strong>。</li><li>选择导入方式：</li></ol>
 <ul><li><strong>备份并导入</strong>：先把当前工程（含模型）打包下载到浏览器的「下载」文件夹，再导入。推荐使用这种方式。</li><li><strong>直接导入</strong>：不备份。软件会再次确认「不备份就直接导入」，点 <strong>仍要导入</strong> 才继续。这种方式导入后，本机原来的设备、变量和报警无法恢复。</li><li>关闭提示框则取消导入。</li></ul>
+<p class="fig"><img src="images/import-mode.png" alt="导入工程包：选择导入方式" loading="lazy" /></p>
 <ol><li>导入过程中会显示进度：备份当前工程（选择备份时）、上传工程包、解压资源、打开工程。请留在此窗口，不要点击设计端的其他位置。</li><li>完成后提示「已导入为新工程：工程名（已用包内设备/变量替换本机）」。</li></ol>
 <p>如果当前工程备份失败，软件会询问是否仍继续导入，请先确认是否需要保留本机配置。文件不正确时提示「导入失败，请确认是 .webscada.zip 工程包」。导入需要连接服务端。</p>
 <p>导入前，如果本机还有其他工程用到本机的设备和变量，请先导出这些工程的工程包，以免它们的设备和变量在替换后丢失。</p>
@@ -179,6 +180,7 @@ mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;} mark.c
 <ul><li>点 <strong>+2D</strong> 新建 2D 页面，点 <strong>+3D</strong> 新建 3D 页面，会打开「新建页面」窗口：</li></ul>
 <div class="table-wrap"><table><thead><tr><th>项目</th><th>说明</th></tr></thead><tbody><tr><td>窗口名字</td><td>页面名称，最多 80 个字，不能为空</td></tr><tr><td>页面类型</td><td>「2D 画面」或「3D 场景」</td></tr><tr><td>位置大小</td><td>只在 2D 页面显示。填写宽度、高度（100~10000），选择背景色</td></tr></tbody></table></div>
 <p>填写后点 <strong>确定</strong>。</p>
+<p class="fig"><img src="images/new-page.png" alt="新建页面" loading="lazy" /></p>
 <ul><li>点击页面名称切换到该页面。首页会显示「首页」标记。</li><li>每个页面右侧的按钮：</li><li><strong>设为首页</strong>（⌂）：把该页面设为首页。</li><li><strong>上移 / 下移</strong>（↑ / ↓）：调整页面顺序。</li><li><strong>存为模板</strong>（☆）：把页面存为模板，提示「已存为模板：页面名」。</li><li><strong>页面设置</strong>（✎）：打开「页面设置」窗口，修改窗口名字；2D 页面还可以修改宽度、高度和背景色。</li><li><strong>复制</strong>（⧉）：复制页面。</li><li><strong>删除</strong>（×）：删除页面，删除前会确认「确定删除页面「页面名」？」。</li><li>「页面模板」列出已保存的模板。点模板右侧的 <strong>+</strong> 可以从模板新建页面；点 <strong>×</strong>（删除模板）删除该模板。没有模板时显示「暂无模板，可在页面对「☆」另存」。</li></ul>
 <p><strong>首页与运行时显示页面的区别：</strong></p>
 <ul><li>首页：直接打开运行地址、并且没有指定页面时，运行端打开首页。</li><li>运行时显示页面：在 <strong>文件 → 工程属性</strong> 中设置。从设计端点 <strong>运行</strong> 时，打开这里指定的页面；没有设置时，打开当前正在编辑的页面。</li></ul>
@@ -197,9 +199,11 @@ mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;} mark.c
 <p>修改折点：选中已画好的折线、多边形或管线，各个折点上会显示白色圆点。拖动白色圆点即可移动该折点。图元被锁定时不显示这些圆点。</p>
 <h3 id="sec-27-7-4-右键菜单">7.4 右键菜单</h3>
 <p>在 2D 画布上右键，菜单项目如下：</p>
+<p class="fig"><img src="images/context-menu-2d.png" alt="2D 右键菜单" loading="lazy" /></p>
 <div class="table-wrap"><table><thead><tr><th>菜单项</th><th>说明</th></tr></thead><tbody><tr><td>动画连接</td><td>打开选中图元的「动画连接」窗口。没有选中图元时不可用</td></tr><tr><td>复制 / 剪切 / 粘贴</td><td>复制、剪切选中图元，或粘贴已复制的图元</td></tr><tr><td>复制副本</td><td>在原图元旁复制一份</td></tr><tr><td>置顶 / 上移一层 / 下移一层 / 置底</td><td>调整图元的前后顺序</td></tr><tr><td>组合 / 解组</td><td>把多个图元合成一组，或拆开组合</td></tr><tr><td>存为符号</td><td>把选中图元保存为符号，见 7.6 节</td></tr><tr><td>锁定/解锁</td><td>切换锁定状态。锁定的图元可以被选中，但不能拖动或缩放</td></tr><tr><td>显示/隐藏</td><td>切换图元是否显示</td></tr><tr><td>删除</td><td>删除选中图元</td></tr></tbody></table></div>
 <h3 id="sec-28-7-5-属性面板">7.5 属性面板</h3>
 <p>选中一个 2D 图元后，左侧「属性」页签按分类显示：</p>
+<p class="fig"><img src="images/props-panel.png" alt="属性面板" loading="lazy" /></p>
 <ul><li><strong>基础</strong>：名称、可见、锁定。</li><li><strong>变换</strong>：X、Y、宽、高、旋转。选中折线、多边形或管线时，提示「选中后拖动白色顶点可改折点」。</li><li><strong>外观</strong>：填充、描边、圆角、文字颜色、字号等，随图元类型不同。</li><li><strong>内容</strong>：点 <strong>内容配置…</strong> 打开「内容配置」窗口，编辑该图元显示的内容，例如文本、数值的标签/数值/单位、开关的标签和状态、报警的标题/字号/显示字段、历史趋势的曲线和查询设置、ECharts 图表的变量、图片、3D 场景等。下面显示内容摘要。只有带内容的图元才有这一栏。</li><li><strong>动画连接</strong>：点 <strong>动画连接…</strong> 打开动画连接窗口，下面列出已配置的动画及其「已激活」或「未激活」状态。</li></ul>
 <p>各分类标题前的编号按实际显示的分类依次排列。</p>
 <p><strong>多选时的批量操作：</strong> 同时选中多个图元时，属性面板显示「已选中 N 个图元」，并提供：</p>
@@ -207,10 +211,12 @@ mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;} mark.c
 <p>没有选中图元时显示「选中画布上的图元」。</p>
 <h3 id="sec-29-7-6-存为符号和-组件">7.6 存为符号和「组件」</h3>
 <p>把画好的图元保存为符号后，可以在其他页面重复使用。</p>
+<p class="fig"><img src="images/save-symbol.png" alt="存为符号" loading="lazy" /></p>
 <ol><li>选中一个或多个图元。</li><li>在画布上右键点 <strong>存为符号</strong>（2D 工具栏上也有「存为符号」按钮）。</li><li>在「存为符号」窗口中填写符号名称，点 <strong>保存</strong>。多选时会先自动组合成一个图元再保存。</li><li>保存成功后提示「已保存符号：符号名」。</li></ol>
 <p>保存的符号出现在右侧控件库的「组件」分类中。点击符号即可放到当前页面，每次放置都是一份独立的副本。没有符号时，「组件」中显示「还没有组件。选中图元后右键「存为符号」。」</p>
 <h3 id="sec-30-7-7-图层">7.7 图层</h3>
 <p>左侧「对象浏览器」页签的上方是「图层」面板（只在 2D 页面显示）。每个图层一行，显示图层名称和图元数量。</p>
+<p class="fig"><img src="images/layers-objects.png" alt="图层与对象浏览器" loading="lazy" /></p>
 <ul><li>点图层行，把它设为当前图层，新放置的图元会放到当前图层。</li><li>点 <strong>+</strong> 新建图层，新图层命名为「图层 N」，并成为当前图层。</li><li><strong>显 / 隐</strong>：切换图层是否显示。</li><li><strong>开 / 锁</strong>：切换图层是否锁定。图层锁定后，图层中的图元不能拖动或缩放，也不能往该图层放置新图元。</li><li><strong>↑ / ↓</strong>：调整图层顺序。</li><li><strong>名</strong>：重命名图层，在「重命名图层」窗口中填写图层名称。</li><li><strong>×</strong>：删除图层。图层中还有图元，或只剩一个图层时，提示「无法删除：至少保留一层，或先移走图元」。</li></ul>
 <h3 id="sec-31-7-8-对象浏览器">7.8 对象浏览器</h3>
 <p>左侧「对象浏览器」页签的下方是对象列表，列出当前页面的所有图元。列表从上到下对应画面上从前到后。</p>
@@ -218,6 +224,7 @@ mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;} mark.c
 <h3 id="sec-32-7-9-动画连接与事件">7.9 动画连接与事件</h3>
 <p>动画连接把图元的外观或动作和变量关联起来。选中图元，在画布上右键点 <strong>动画连接</strong>，或在属性面板的「动画连接」一栏点 <strong>动画连接…</strong>。</p>
 <p>「动画连接」窗口左侧按分组列出动画类型，右侧是所选类型的设置。配置方法：</p>
+<p class="fig"><img src="images/anim-connection.png" alt="动画连接" loading="lazy" /></p>
 <ol><li>在左侧点击一种动画类型。工程中需要先有变量。</li><li>在「绑定变量」中选择变量。</li><li>勾选 <strong>激活</strong>。新添加的动画默认没有激活，只有激活后才会在运行端生效。已激活的类型在左侧显示绿点。</li><li>按动画类型设置参数，见下表。</li><li>点 <strong>确定</strong> 关闭窗口。要去掉某种动画，选中它后点 <strong>清除</strong>。</li></ol>
 <p><strong>2D 动画类型：</strong></p>
 <div class="table-wrap"><table><thead><tr><th>分组</th><th>动画类型</th><th>作用和参数</th></tr></thead><tbody><tr><td>输入输出</td><td>数值显示</td><td>在图元上显示绑定变量的数值</td></tr><tr><td>输入输出</td><td>文本显示</td><td>把绑定变量的值显示为图元文字</td></tr><tr><td>输入输出</td><td>模拟量输入</td><td>运行端点击图元，弹出输入框，把输入的数值写入绑定变量</td></tr><tr><td>输入输出</td><td>数字量输入</td><td>运行端点击图元，写入绑定的开关量</td></tr><tr><td>输入输出</td><td>字符串输入</td><td>运行端点击图元，弹出输入框，把输入的文字写入绑定变量</td></tr><tr><td>目标移动</td><td>水平移动</td><td>按变量值左右移动图元</td></tr><tr><td>目标移动</td><td>垂直移动</td><td>按变量值上下移动图元</td></tr><tr><td>尺寸</td><td>图形隐藏</td><td>按变量值显示或隐藏图元</td></tr><tr><td>尺寸</td><td>高度变化</td><td>按变量值改变图元高度</td></tr><tr><td>尺寸</td><td>宽度变化</td><td>按变量值改变图元宽度</td></tr><tr><td>颜色变化</td><td>填充色</td><td>按变量值改变填充色</td></tr><tr><td>颜色变化</td><td>边线</td><td>按变量值改变边线颜色</td></tr><tr><td>颜色变化</td><td>填充色2</td><td>按变量值改变图元的第二种填充色，例如百分比填充中未填充部分的颜色</td></tr><tr><td>百分比填充</td><td>水平百分比</td><td>按变量值从左到右或从右到左填充图元</td></tr><tr><td>百分比填充</td><td>垂直百分比</td><td>按变量值从下到上或从上到下填充图元</td></tr><tr><td>鼠标动作</td><td>水平拖拽</td><td>运行端左右拖动图元，按拖动距离写入变量</td></tr><tr><td>鼠标动作</td><td>垂直拖拽</td><td>运行端上下拖动图元，按拖动距离写入变量</td></tr><tr><td>鼠标动作</td><td>禁止使能</td><td>按变量控制图元在运行端是否可以操作</td></tr></tbody></table></div>
@@ -230,6 +237,7 @@ mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;} mark.c
 <div class="table-wrap"><table><thead><tr><th>动作</th><th>说明</th></tr></thead><tbody><tr><td>页面跳转</td><td>切换到指定页面</td></tr><tr><td>变量赋值</td><td>向指定的可写变量写入设定值，可勾选「弹窗二次确认」</td></tr><tr><td>运行脚本</td><td>执行已保存的脚本</td></tr><tr><td>打开对话框</td><td>以 2D 页面作为弹出对话框显示</td></tr></tbody></table></div>
 <h3 id="sec-33-7-10-ECharts-图表绑定变量">7.10 ECharts 图表绑定变量</h3>
 <p>从控件库「图表」分类下的图表类型目录放置 ECharts 图表，选中后在属性面板「内容」一栏点 <strong>内容配置…</strong>。除仪表盘外，都可以填写「标题」；带坐标轴的图表可以设置「轴字号」；折线图和面积图还可以设置「时间范围」。</p>
+<p class="fig"><img src="images/echart-content.png" alt="ECharts 图表内容配置" loading="lazy" /></p>
 <div class="table-wrap"><table><thead><tr><th>图表</th><th>绑定方法</th></tr></thead><tbody><tr><td>仪表盘</td><td>选择一个「变量」，设置「量程」两端的值。运行和实时预览显示该变量的当前值</td></tr><tr><td>饼图、环图、圆角环图、玫瑰图</td><td>每项选一个变量，可设置颜色和「图例名」。图例名默认用变量名。负数不占扇区</td></tr><tr><td>折线图、面积图</td><td>每一行一个变量，各自一条曲线，可设置颜色。实时预览和运行时按采样往右画</td></tr><tr><td>柱状图、条形图</td><td>每一行选一个变量，横轴用变量名，可设置颜色</td></tr><tr><td>散点图、涟漪散点图</td><td>每个点填写「名称」，分别选择「X 变量」和「Y 变量」。没选的那一轴仍用原来的示例数</td></tr><tr><td>雷达图、圆形雷达图</td><td>每一行填写「系列」和「指标」，选择变量。系列名相同的行画成一条雷达</td></tr><tr><td>关系图</td><td>每个节点填写「节点」并绑定变量，可设置颜色，数值越大点越大。连线按节点名对接，改名后对不上的线会消失</td></tr><tr><td>桑基图</td><td>每一行是一条流量，填写「来源」和「去向」，变量是流量大小</td></tr><tr><td>中国地图</td><td>填写「地区」，地区名要和地图上的名称一致，例如「湖北省」「武汉市」。变量是该地区的值，最多 40 项</td></tr><tr><td>地图流量</td><td>行中填写「地区」并选择变量，数值决定闪点大小。飞线仍是示例路线</td></tr><tr><td>笛卡尔热力图</td><td>每一格填写「行」和「列」，变量是这格的数值</td></tr><tr><td>热力图（日历）</td><td>「日期」写成 2026-01-01 这样的格式，变量是这一天的数值，最多 31 项</td></tr></tbody></table></div>
 <p>除仪表盘外，点 <strong>加一项</strong> 增加一行，点 <strong>删除</strong> 删除一行。没有特别说明时，最多 16 项；雷达图和多系列折线类最多 24 项。</p>
 <h3 id="sec-34-7-11-实时预览">7.11 实时预览</h3>
@@ -253,6 +261,7 @@ mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;} mark.c
 <div class="table-wrap"><table><thead><tr><th>菜单项</th><th>说明</th></tr></thead><tbody><tr><td>动画连接</td><td>打开选中对象的「动画连接」窗口</td></tr><tr><td>改尺寸</td><td>只在选中两个以上、并且都是同一个模型文件的对象时显示。窗口标题为「改尺寸 · 模型名」，显示主选对象的尺寸，可勾选「等比锁定」，修改 X、Y、Z（米）后点 <strong>确定</strong>，其余对象按同样倍数缩放</td></tr><tr><td>复制 / 剪切 / 粘贴</td><td>复制、剪切选中对象，或粘贴已复制的对象</td></tr><tr><td>复制副本</td><td>复制一份选中对象</td></tr><tr><td>组合 / 解组</td><td>把同一层级下的多个对象组成一组，或解散组</td></tr><tr><td>锁定/解锁</td><td>切换锁定状态</td></tr><tr><td>显示/隐藏</td><td>切换对象是否显示</td></tr><tr><td>看选中</td><td>把视角对准选中对象</td></tr><tr><td>删除</td><td>删除选中对象</td></tr></tbody></table></div>
 <h3 id="sec-39-8-4-场景和对象属性">8.4 场景和对象属性</h3>
 <p>没有选中对象时，左侧「属性」页签显示「编辑场景」，按分类编辑本页场景：</p>
+<p class="fig"><img src="images/scene-camera.png" alt="场景属性与相机设置" loading="lazy" /></p>
 <ul><li><strong>1 · 环境</strong>：背景色、背景模式（纯色、天空感）、环境亮度、环境光。</li><li><strong>页面地面</strong>：可以开启页面级地面，预设有草地、水泥地面、环氧地坪、地砖、沥青，也可用自定义纹理。大地面不能在场景中点选，请用位置和旋转数值来对齐。</li><li><strong>网格</strong>：显示网格、网格大小、主线颜色、次线颜色等。</li><li><strong>灯光</strong>：阳光、阴影、阳光亮度、水平角、高度角、阴影质量、阴影偏移。</li><li><strong>5 · 相机</strong>：默认视角与运行时操作限位，见下文。</li><li>底部 <strong>恢复全部观感默认值</strong> 把场景外观恢复为默认。</li></ul>
 <p><strong>默认视角与运行时操作限位（5 · 相机）：</strong></p>
 <ol><li>在场景中调整到需要的视角。</li><li>点 <strong>设为默认视角</strong>（或场景内工具条的 <strong>视</strong>），提示「已设为默认视角」。上方显示已保存视角的「位置」和「目标」；没有保存时显示「尚未保存默认视角」。</li><li>点 <strong>恢复默认视角</strong> 回到已保存的视角。</li><li><strong>距离限位</strong>：设置「最小」和「最大」，限制滚轮拉近、拉远的范围。</li><li><strong>俯仰限位</strong>：设置「下限 (°)」「上限 (°)」。0° 为顶视，90° 约为平视；上限建议不超过 89，避免视角钻到地面下。</li><li><strong>旋转 → 灵敏度</strong>：1 为默认，数值越大，左键同样拖动转过的角度越大。</li></ol>
@@ -262,21 +271,26 @@ mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;} mark.c
 <p>多选时，属性面板显示「已选 N 个对象」，可以点 <strong>组合</strong>，属性编辑针对「主选」。</p>
 <h3 id="sec-40-8-5-编辑模型">8.5 编辑模型</h3>
 <p>选中模型，在属性面板中点 <strong>编辑模型…</strong>，打开「模型编辑」窗口。左侧是「节点」，中间是预览（拖拽旋转、滚轮缩放），右侧有「基础」和「材质」页签。</p>
+<p class="fig"><img src="images/model-edit.png" alt="模型编辑（材质）" loading="lazy" /></p>
 <p><strong>基础：</strong></p>
 <ul><li>名称。</li><li>位置：X、Y、Z。</li><li>缩放（米）：X、Y、Z。按钮可在「等比锁定」和「各轴独立」之间切换。</li><li>旋转（°）：X、Y、Z。</li><li><strong>启用</strong>、<strong>接收阴影</strong>、<strong>生成阴影</strong>。</li><li>透明度。</li></ul>
 <p><strong>材质：</strong></p>
 <ul><li>金属因子、粗糙度。</li><li>颜色、自发光色。</li><li>透明方式：「不透明」或「混合」。</li><li>纹理贴图：漫反射纹理（表面花纹和颜色）、自发光纹理（发光区域，需要自发光色不为黑色）、金属纹理、凹凸纹理。点击某一项添加或编辑贴图，可以点 <strong>选择…</strong> 选择图片，设置横向(u)偏移、纵向(v)偏移、横向(u)缩放、纵向(v)缩放，或删除该贴图。</li></ul>
 <p>修改会直接作用到对象。完成后点 <strong>退出编辑</strong>。</p>
 <h3 id="sec-41-8-6-面板内容编辑">8.6 面板内容编辑</h3>
-<ol><li>在模型库中点 <strong>面板</strong>，场景中添加一个跟镜头面板。</li><li>选中面板，在属性面板「3 · 跟镜头面板」中点 <strong>编辑面板内容</strong>；或在场景中双击面板。</li><li>打开全屏的「编辑面板 · 面板名（宽×高）」窗口。左侧是图层和属性，中间是 2D 工具栏和画布，右侧是图元。编辑方法与 2D 页面相同，但不能放置 3D 场景。</li><li>窗口顶部按钮：</li></ol>
+<ol><li>在模型库中点 <strong>面板</strong>，场景中添加一个跟镜头面板。</li><li>选中面板，在属性面板「3 · 跟镜头面板」中点 <strong>编辑面板内容</strong>；或在场景中双击面板。</li><li>打开全屏的「编辑面板 · 面板名（宽×高）」窗口。左侧是图层和属性，中间是 2D 工具栏和画布，右侧是图元。编辑方法与 2D 页面相同，但不能放置 3D 场景。</li></ol>
+<p class="fig"><img src="images/panel-editor.png" alt="面板内容编辑" loading="lazy" /></p>
+<ol><li>窗口顶部按钮：</li></ol>
 <ul><li><strong>背景图</strong>：选择图片作为面板背景，成功后提示「背景已更新」。</li><li><strong>清除背景</strong>：去掉背景图，只在已有背景图时显示。</li><li><strong>返回</strong>：放弃本次修改，回到 3D 页面。</li><li><strong>保存</strong>：保存面板内容，提示「面板内容已保存」，回到 3D 页面。</li></ul>
 <ol><li>在属性面板中可以勾选 <strong>固定屏幕大小（不随模型缩放）</strong>。默认面板按场景尺寸放置，滚轮拉近拉远时与模型一起缩放；勾选后，面板在屏幕上的大小保持不变。</li></ol>
 <h3 id="sec-42-8-7-液位">8.7 液位</h3>
 <p>选中罐体，在属性面板「3 · 液位」中点 <strong>添加液位层…</strong>（已有液位层时为 <strong>液位配置…</strong>）。选中罐体时窗口标题为「添加液位层」，选中液位层时为「液位配置」。</p>
+<p class="fig"><img src="images/liquid-dialog.png" alt="液位配置" loading="lazy" /></p>
 <div class="table-wrap"><table><thead><tr><th>项目</th><th>说明</th></tr></thead><tbody><tr><td>液位变量</td><td>驱动液位的变量。变量缺失或质量差时液体隐藏</td></tr><tr><td>变量量程</td><td>下限对应 0% 空罐，上限对应 100% 满罐</td></tr><tr><td>生成方式</td><td>「沿用罐体形状」：复制罐体形状并裁剪液面，任意罐形都能贴合，推荐使用。「圆柱 / 长方体图元」：适合规则的圆柱罐或方罐</td></tr><tr><td>液面形状</td><td>只在「圆柱 / 长方体图元」时显示。「自动」按罐体横截面选择，也可强制「圆柱」或「长方体」</td></tr><tr><td>液体颜色</td><td>液体的填充色</td></tr><tr><td>液体不透明度</td><td>液体本身的透明度，范围 0.05~1，建议接近 1</td></tr><tr><td>内缩</td><td>相对罐体内壁的内缩比例，范围 0~0.25，避免液体穿出罐壁</td></tr><tr><td>罐壁透明度</td><td>调低罐壁透明度才能看清罐内液体，约 0.25~0.4</td></tr></tbody></table></div>
 <p>修改一项会立即写入。新建时点 <strong>应用</strong> 添加液位层；编辑已有液位层时点 <strong>确定</strong> 关闭。已有液位层可以点 <strong>删除液位</strong> 删除。</p>
 <h3 id="sec-43-8-8-对象浏览器-3D">8.8 对象浏览器（3D）</h3>
 <p>3D 页面左侧「对象浏览器」页签列出场景中的对象，有层级的对象以缩进显示，点 ▸ / ▾ 展开或收起。</p>
+<p class="fig"><img src="images/object-browser-3d.png" alt="3D 对象浏览器" loading="lazy" /></p>
 <ul><li>点击一行选中对象，并把视角对准它；按住 Ctrl 或 Shift 点击可以多选。</li><li>每行右侧的 <strong>显 / 隐藏</strong>、<strong>开 / 锁</strong> 切换显示和锁定。</li><li>顶部按钮：</li><li><strong>组合</strong>：把同级多选的对象组成一组，至少选中 2 个对象。不同层级的对象组合时提示「只能组合同一层级下的对象」。</li><li><strong>解组</strong>：解散选中的组。</li><li><strong>出组</strong>：把选中对象移到场景根，不再属于原来的组或父对象。</li><li>把一行拖到另一个对象上，可以把该对象嵌套到目标对象下。列表下方提示「Shift 多选 · 拖到对象上可嵌套」。</li></ul>
 <h3 id="sec-44-8-9-3D-动画连接">8.9 3D 动画连接</h3>
 <p>选中 3D 对象，右键点 <strong>动画连接</strong>，或在属性面板的动画连接一栏打开。配置方法和 2D 相同：选择类型、绑定变量、勾选 <strong>激活</strong>。</p>
@@ -316,7 +330,9 @@ mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;} mark.c
 <p>存档周期和死区在同一页填写：选择「周期存」后出现「存档周期（毫秒）」，范围 200 毫秒~86400000 毫秒；数值变量选择「变化存」后出现「死区」，变化量小于死区时不记录，0 表示数值一变就记。布尔和字符串不使用死区。</p>
 <h2 id="sec-49-10-报警">10 报警</h2>
 <h3 id="sec-50-10-1-配置报警">10.1 配置报警</h3>
-<ol><li>在 <strong>变量/设备 → 变量表</strong> 中编辑变量，切到「报警」页。</li><li>填写名称、级别（提示、报警、故障）、种类、延时（秒）。</li><li>按种类填写条件：</li></ol>
+<ol><li>在 <strong>变量/设备 → 变量表</strong> 中编辑变量，切到「报警」页。</li><li>填写名称、级别（提示、报警、故障）、种类、延时（秒）。</li></ol>
+<p class="fig"><img src="images/var-alarm.png" alt="编辑变量的「报警」页" loading="lazy" /></p>
+<ol><li>按种类填写条件：</li></ol>
 <ul><li>布尔变量：开报警或关报警。</li><li>数值变量：上下限报警（档位可选高高、高、低、低低，并填限值和死区）、目标报警（目标值、允许偏差、死区）、变化率报警（时间、变化量、死区）。</li><li>字符串变量：匹配报警或失配报警，填写比较文本。</li><li>所有类型的变量都可以选择「质量」报警，再选择「质量」为 Bad 或 Offline。变量质量变成所选状态时触发报警。</li></ul>
 <ol><li>勾选「启用这条报警」，点 <strong>添加</strong>。已有报警可以编辑或删除。</li></ol>
 <p>报警配置需要连接服务端。如果变量类型刚改过，要先在「基本」页保存。</p>
@@ -329,6 +345,7 @@ mark{background:var(--hl);color:inherit;padding:0 1px;border-radius:2px;} mark.c
 <ol><li>在 2D 控件库「图表 → 趋势」中，把历史趋势放到页面上。</li><li>在属性面板中添加曲线变量（最多 8 条），设置颜色和图例名。</li><li>设置打开时默认查询的时间范围，填写数字并选择秒、分钟、小时或天。不填时按图上变量最短的扫描周期自动估算。</li><li>设置取样方式：自动（按跨度和点数计算）、原始点（按真实记录）或固定间隔。</li><li>设置是否显示图内工具栏，以及是否允许在运行端修改时间区间。</li><li>可以勾选叠加（把几条曲线的值加在一起画），设置标题和字号。</li></ol>
 <h3 id="sec-54-11-2-运行端趋势工具栏">11.2 运行端趋势工具栏</h3>
 <p>运行端的历史趋势工具栏提供：</p>
+<p class="fig"><img src="images/runtime-trend.png" alt="运行端趋势工具栏" loading="lazy" /></p>
 <ul><li><strong>间隔</strong>、<strong>开始</strong>、<strong>结束</strong>：设置查询条件。原始点模式下用 <strong>长度</strong> 滑条决定查看时长，最长为最短扫描周期 × 1200 点。修改后点 <strong>搜索</strong> 才查询。</li><li><strong>过去</strong>：结束时间后面的数字和单位（秒、分钟、小时、天），按当前时间往前取这一段作为查询范围。修改后点 <strong>搜索</strong> 才查询。</li><li><strong>游标</strong>：在图内单击，游标落在最近的采样点上；拖动游标竖线，读数实时更新；按 ← / → 让游标按采样点前后移动；按 Esc 清除游标。</li><li><strong>缩放</strong>：点放大或缩小按钮，以游标为中心缩放时间窗；也可以在图内滚动滚轮或框选来缩放，双击还原。按 + / - 也可以缩放。</li><li><strong>报警时段</strong>：曲线所属变量的报警从触发到恢复的时间段，在图上以淡红色底色标出。</li><li><strong>刷新</strong>、前移一个窗口、后移一个窗口、放大、缩小。</li><li><strong>点表</strong>：在图下显示数据表。</li><li><strong>导出 CSV</strong>。</li><li><strong>跳到报警</strong>：跳到报警发生的位置。</li><li><strong>最大化</strong> 和 <strong>快捷键</strong>：快捷键说明列出键盘和鼠标操作。按 Esc 可退出最大化。</li></ul>
 <p>运行端工具栏上修改的时间和间隔只在当次有效，不会写回工程。</p>
 <h2 id="sec-55-12-脚本">12 脚本</h2>
