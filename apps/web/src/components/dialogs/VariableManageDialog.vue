@@ -37,6 +37,11 @@ import {
   parseTagAddress,
   type TagAddrFields,
 } from '@/shared/device/tagAddress'
+import {
+  isMcd4000VarTableText,
+  parseMcd4000VarTable,
+  type Mcd4000VarRow,
+} from '@/shared/device/mcd4000VarTable'
 
 const props = defineProps<{
   modelValue: boolean
@@ -59,6 +64,14 @@ const deviceEditorOpen = ref(false)
 const editingDeviceId = ref<string | null>(null)
 const testingConnection = ref(false)
 const importInput = ref<HTMLInputElement | null>(null)
+/** MCD4000 表导入：选设备对话框 */
+const mcdImportOpen = ref(false)
+const mcdImportDeviceId = ref('')
+const mcdImportRows = shallowRef<Mcd4000VarRow[]>([])
+const mcdImportSkipped = ref(0)
+const mcdImportDevices = computed(() =>
+  devices.items.filter((d) => d.protocol === 'mcd4000'),
+)
 
 const form = reactive({
   tagId: '',
@@ -755,6 +768,41 @@ async function importFile(ev: Event) {
   if (!file) return
 
   const text = await file.text()
+
+  // MCD4000 导出表：内容识别优先于扩展名
+  if (isMcd4000VarTableText(text)) {
+    const parsed = parseMcd4000VarTable(text)
+    if (!parsed.ok) {
+      ElMessage.error(parsed.error)
+      return
+    }
+    if (!parsed.variables.length) {
+      const detail = parsed.skipped.length
+        ? ('（跳过 ' + parsed.skipped.length + ' 行：' + (parsed.skipped[0]?.reason ?? '') + '）')
+        : ''
+      ElMessage.warning('没有可导入的变量' + detail)
+      return
+    }
+    if (!mcdImportDevices.value.length) {
+      ElMessage.warning('请先创建「MCD4000（数据中台）」设备，再导入变量表')
+      mainTab.value = 'devices'
+      return
+    }
+    mcdImportRows.value = parsed.variables
+    mcdImportSkipped.value = parsed.skipped.length
+    mcdImportDeviceId.value =
+      mcdImportDevices.value.find((d) => d.enabled)?.deviceId ||
+      mcdImportDevices.value[0]?.deviceId ||
+      ''
+    mcdImportOpen.value = true
+    if (parsed.skipped.length) {
+      ElMessage.warning(
+        '已识别 ' + parsed.variables.length + ' 个变量，跳过 ' + parsed.skipped.length + ' 行（含无法识别的类型）',
+      )
+    }
+    return
+  }
+
   let tagList: TagMeta[] = []
   let deviceList: DeviceMeta[] = []
 
@@ -799,7 +847,7 @@ async function importFile(ev: Event) {
       deviceList = Array.isArray(json.devices) ? json.devices : []
     }
   } catch {
-    ElMessage.error('文件解析失败，请使用导出的 JSON/CSV')
+    ElMessage.error('文件解析失败，请使用导出的 JSON/CSV，或 MCD4000 变量表')
     return
   }
 
@@ -808,6 +856,10 @@ async function importFile(ev: Event) {
     return
   }
 
+  await applyImportedLists(tagList, deviceList)
+}
+
+async function applyImportedLists(tagList: TagMeta[], deviceList: DeviceMeta[]) {
   saving.value = true
   let ok = 0
   let fail = 0
@@ -838,7 +890,80 @@ async function importFile(ev: Event) {
       }
     }
     await refresh()
-    ElMessage[fail ? 'warning' : 'success'](`导入完成：成功 ${ok}，失败 ${fail}`)
+    ElMessage[fail ? 'warning' : 'success']('导入完成：成功 ' + ok + '，失败 ' + fail)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function confirmMcdImport() {
+  const deviceId = mcdImportDeviceId.value.trim()
+  if (!deviceId) {
+    ElMessage.warning('请选择要挂接的 MCD4000 设备')
+    return
+  }
+  const device = devices.getById(deviceId)
+  if (!device || device.protocol !== 'mcd4000') {
+    ElMessage.warning('所选设备不是 MCD4000（数据中台）')
+    return
+  }
+  const rows = mcdImportRows.value
+  if (!rows.length) {
+    mcdImportOpen.value = false
+    return
+  }
+
+  saving.value = true
+  let ok = 0
+  let fail = 0
+  try {
+    const used = new Set(tags.metas.map((m) => m.tagId))
+    const nextId = () => {
+      for (let i = 0; i < 30; i++) {
+        const id = 'tag_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7)
+        if (!used.has(id)) {
+          used.add(id)
+          return id
+        }
+      }
+      const id = 'tag_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10)
+      used.add(id)
+      return id
+    }
+
+    for (const row of rows) {
+      const payload: TagMeta = {
+        tagId: nextId(),
+        name: row.name,
+        dataType: row.dataType,
+        writable: false,
+        deviceId,
+        address: row.address,
+      }
+      try {
+        const existing = tags.metas.find(
+          (m) => m.deviceId === deviceId && m.name === row.name,
+        )
+        if (existing) {
+          await tags.updateTag(existing.tagId, {
+            ...existing,
+            dataType: payload.dataType,
+            address: payload.address,
+            writable: false,
+          })
+        } else {
+          await tags.createTag(payload)
+        }
+        ok += 1
+      } catch {
+        fail += 1
+      }
+    }
+    mcdImportOpen.value = false
+    mcdImportRows.value = []
+    await refresh()
+    const skipNote = mcdImportSkipped.value ? ('，解析跳过 ' + mcdImportSkipped.value + ' 行') : ''
+    ElMessage[fail ? 'warning' : 'success']('MCD4000 变量导入完成：成功 ' + ok + '，失败 ' + fail + skipNote)
   } finally {
     saving.value = false
   }
@@ -1107,7 +1232,7 @@ async function removeAlarm(alarmId: string) {
           <input
             ref="importInput"
             type="file"
-            accept=".json,.csv,application/json,text/csv"
+            accept=".json,.csv,.txt,application/json,text/csv,text/plain"
             class="hidden-file"
             @change="importFile"
           />
@@ -1975,6 +2100,35 @@ async function removeAlarm(alarmId: string) {
       </el-button>
       <el-button @click="deviceEditorOpen = false">取消</el-button>
       <el-button type="primary" :loading="saving" @click="saveDeviceEditor">保存</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog
+    v-model="mcdImportOpen"
+    title="导入 MCD4000 变量表"
+    width="480px"
+    append-to-body
+    :close-on-click-modal="false"
+  >
+    <p class="hint">
+      已识别 {{ mcdImportRows.length }} 个变量（不导入设备段）。请选择要挂接的「MCD4000（数据中台）」设备；
+      地址将保存为 设备序号|变量名（Sensors|Fields）。
+    </p>
+    <p v-if="mcdImportSkipped" class="hint">解析时跳过 {{ mcdImportSkipped }} 行（含无法识别的数据类型）。</p>
+    <label class="wide" style="display: flex; flex-direction: column; gap: 6px; margin-top: 12px">
+      <span>目标设备</span>
+      <el-select v-model="mcdImportDeviceId" filterable placeholder="选择已有 MCD4000 设备" style="width: 100%">
+        <el-option
+          v-for="d in mcdImportDevices"
+          :key="d.deviceId"
+          :label="(d.enabled ? '' : '[停用] ') + d.name + ' (' + d.deviceId + ')'"
+          :value="d.deviceId"
+        />
+      </el-select>
+    </label>
+    <template #footer>
+      <el-button @click="mcdImportOpen = false">取消</el-button>
+      <el-button type="primary" :loading="saving" @click="confirmMcdImport">导入</el-button>
     </template>
   </el-dialog>
 </template>
