@@ -57,10 +57,10 @@ webscada:
     trace: ${MODBUS_TRACE:false}
   # 设备协议 opcua：按变量 NodeId 读点/写值。默认匿名 + SecurityPolicy=None。
   opcua:
-    enabled: 
-    poll-ms: 
-    connect-timeout-ms: 
-    response-timeout-ms:  
+    enabled: ${OPCUA_ENABLED:true}
+    poll-ms: ${OPCUA_POLL_MS:1000}
+    connect-timeout-ms: ${OPCUA_CONNECT_TIMEOUT_MS:2000}
+    response-timeout-ms: ${OPCUA_RESPONSE_TIMEOUT_MS:3000}
   # 通信骨架默认关闭，避免没有链路配置时启动失败。打开后才会拉起 Supervisor。
   comm:
     enabled: false
