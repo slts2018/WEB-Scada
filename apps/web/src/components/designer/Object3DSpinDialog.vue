@@ -318,7 +318,7 @@ async function removeSpin() {
           <template #label>
             <span class="cfg-label">
               正负控向
-              <HelpTip content="打开后变量负值反转方向（系数 -1~1）；关闭时负值只停止。" />
+              <HelpTip content="打开后方向只看变量正负号：正值正向、负值反向，0 停止；转速按变量绝对值相对量程大小（取 |下限|、|上限| 中较大者），默认 0~100 时 50 与 -50 约为半速。关闭时负值只停止。" />
             </span>
           </template>
           <el-switch v-model="signedDirection" :disabled="!paramsEnabled" />

@@ -60,9 +60,18 @@ export function resolveObject3DSpin(
   const tag = getTag(link.tagId)
   const n = tag ? asNumber(tag.value) : null
   const bad = !tag || tag.quality === 'Bad' || tag.quality === 'Offline'
-  let factor = n === null || bad ? 0 : mapRange(n, link.inMin, link.inMax, link.outMin, link.outMax)
-  // 与流动一致：值为 0 停止；未开正负方向时负输入不反转，只停
-  if (n !== null && (n === 0 || (Number(link.outMin) >= 0 && n < 0))) factor = 0
+  let factor = 0
+  if (n !== null && !bad && n !== 0) {
+    if (Number(link.outMin) < 0) {
+      // 开正负控向：方向只看正负号；转速按 |变量| 相对量程尺度（|inMin|、|inMax| 中较大者）
+      const scale = Math.max(Math.abs(Number(link.inMin) || 0), Math.abs(Number(link.inMax) || 0))
+      const mag = scale > 0 ? Math.min(1, Math.abs(n) / scale) : 1
+      factor = n < 0 ? -mag : mag
+    } else if (n > 0) {
+      // 未开正负控向：正值按量程比例；负值只停
+      factor = mapRange(n, link.inMin, link.inMax, link.outMin, link.outMax)
+    }
+  }
   const scope = link.scope === 'parts' ? 'parts' : 'object'
   const axis = link.axis === 'x' || link.axis === 'z' ? link.axis : 'y'
   const partNames = Array.isArray(link.partNames)
