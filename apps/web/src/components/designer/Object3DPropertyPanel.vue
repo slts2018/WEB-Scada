@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import type {
 AnimationLinkFlow,
   AnimationLinkSpin,
+  AnimationLinkSpinGroup,
   GroundSurfaceConfig,
   Page3DGround,
   Object3DNode,
@@ -197,6 +198,11 @@ async function removeFlowFromPanel() {
 const spinLink = computed(() => {
   const link = (obj.value?.animationLinks ?? []).find((l) => l.type === 'spin')
   return link as AnimationLinkSpin | undefined
+})
+const spinExtraGroups = computed(() => {
+  const g = (spinLink.value as (AnimationLinkSpin & { groups?: AnimationLinkSpinGroup[] }) | undefined)
+    ?.groups
+  return Array.isArray(g) ? g : []
 })
 const spinHelp = computed(() => {
   return '持续旋转：整模自转或点选零件自转，由变量控制转速与方向（0 停止）。与动画连接里的「旋转 X/Y/Z」（映射到固定角度）不同。'
@@ -828,6 +834,17 @@ const panelSummary = computed(() => {
           <div v-if="spinLink.scope === 'parts'" class="summary-item">
             <span>零件</span>
             <span>{{ (spinLink.partNames || []).length ? (spinLink.partNames || []).join(', ') : '未选' }}</span>
+          </div>
+          <div
+            v-for="(g, i) in spinExtraGroups"
+            :key="g.id || 'sping' + i"
+            class="summary-item"
+          >
+            <span>{{ '第 ' + (i + 2) + ' 组' }}</span>
+            <span>
+              {{ (g.axis || 'y').toUpperCase() }} · {{ g.speed }} °/s ·
+              {{ (g.partNames || []).length ? (g.partNames || []).join(', ') : '未选' }}
+            </span>
           </div>
         </div>
         <div v-if="spinLink" class="ops effect-delete">

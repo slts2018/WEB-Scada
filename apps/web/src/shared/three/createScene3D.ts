@@ -71,8 +71,8 @@ import {
   advanceSpin,
   clearSpinPose,
   makeSpinHandle,
-  spinFromLinks,
-  spinFromRawNode,
+  spinGroupsFromLinks,
+  spinGroupsFromRawNode,
   type SpinHandle,
 } from '@/shared/three/createScene3DSpin'
 import { classifyRuntimeTap } from '@/shared/three/runtimeTapGate'
@@ -906,7 +906,7 @@ export function createScene3D(
   /** 管道流动：按物体 id 记录材质句柄，tick 里推进时间并保持出帧 */
   const flowObjects = new Map<string, FlowHandle>()
   /** 持续旋转：按对象累计角度，每帧推进 */
-  const spinObjects = new Map<string, SpinHandle>()
+  const spinObjects = new Map<string, SpinHandle[]>()
   let lastSpinNow = 0
   /** 算"管壁朝向相机那一面"的绕管角用的临时量（每帧复用，避免 GC） */
   const flowFaceDir = new Vector3()
@@ -1191,9 +1191,9 @@ export function createScene3D(
   const stripSpinBeforeCapture = (obj: Object3D) => {
     const id = obj.userData[USER_DATA_ID] as string | undefined
     if (!id) return
-    const handle = spinObjects.get(id)
-    if (!handle) return
-    clearSpinPose(obj, handle)
+    const handles = spinObjects.get(id)
+    if (!handles) return
+    for (const handle of handles) clearSpinPose(obj, handle)
   }
 
   const snapshotLocal = (obj: Object3D) => {
@@ -2049,7 +2049,7 @@ export function createScene3D(
     if (node.liquid) applyLiquidVisual(obj, node)
     // 流动：挂载时先按满速预览出一版（有实时预览/运行时会按变量速度覆盖）
     if (flowFromRawNode(node)) applyFlowVisual(obj, node)
-    if (spinFromRawNode(node) || spinFromLinks(node)) applySpinVisual(obj, node)
+    if (spinGroupsFromRawNode(node) || spinGroupsFromLinks(node)) applySpinVisual(obj, node)
     // 按需渲染：挂上对象后必须刷一帧，否则要等拖拽/滚轮才看得见（远程慢加载时像黑屏）
     invalidate()
     if (reportDone) {
@@ -2709,30 +2709,30 @@ export function createScene3D(
    * 设计态（无实时预览）按满速转，方便直接看见；运行/预览跟变量，factor=0 停止。
    */
   const applySpinVisual = (obj: Object3D, visual: Object3DNode) => {
-    const spin = flowPlayback ? spinFromRawNode(visual) : spinFromLinks(visual)
+    const groups = flowPlayback ? spinGroupsFromRawNode(visual) : spinGroupsFromLinks(visual)
     const stale = spinObjects.get(visual.id)
-    if (!spin) {
-      if (stale) {
-        clearSpinPose(obj, stale)
-        spinObjects.delete(visual.id)
-        invalidate()
-      }
-      return
+    const clearStale = () => {
+      if (!stale) return
+      for (const h of stale) clearSpinPose(obj, h)
+      spinObjects.delete(visual.id)
+      invalidate()
     }
-    if (spin.scope === 'parts' && spin.partNames.length === 0) {
-      if (stale) {
-        clearSpinPose(obj, stale)
-        spinObjects.delete(visual.id)
-        invalidate()
-      }
+    // 零件组没有选中零件时不转；整模组照常
+    const active = (groups ?? []).filter(
+      (g) => !(g.scope === 'parts' && g.partNames.length === 0),
+    )
+    if (!groups || !active.length) {
+      clearStale()
       return
     }
     if (!obj.userData.focusRoot) {
       obj.userData.scadaSpinBaseEuler = [obj.rotation.x, obj.rotation.y, obj.rotation.z]
     }
-    const handle = makeSpinHandle(spin, stale ?? null)
-    spinObjects.set(visual.id, handle)
-    advanceSpin(obj, handle, 0)
+    // 先清掉旧姿态，再按新组重建，避免组数或选中零件变化时残留上一帧的零件姿态
+    if (stale) for (const h of stale) clearSpinPose(obj, h)
+    const handles = active.map((g, i) => makeSpinHandle(g, stale?.[i] ?? null))
+    spinObjects.set(visual.id, handles)
+    for (const h of handles) advanceSpin(obj, h, 0)
     schedule()
   }
 
@@ -3710,13 +3710,13 @@ export function createScene3D(
       const spinNow = now
       const dt = lastSpinNow > 0 ? Math.min(0.05, Math.max(0, (spinNow - lastSpinNow) / 1000)) : 0
       lastSpinNow = spinNow
-      for (const [id, handle] of spinObjects) {
+      for (const [id, handles] of spinObjects) {
         const obj = objectMap.get(id)
         if (!obj) {
           spinObjects.delete(id)
           continue
         }
-        advanceSpin(obj, handle, dt)
+        for (const handle of handles) advanceSpin(obj, handle, dt)
       }
     } else {
       lastSpinNow = 0

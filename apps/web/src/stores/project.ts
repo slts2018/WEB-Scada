@@ -2034,6 +2034,18 @@ export const useProjectStore = defineStore('project', () => {
       speed: number
       axis?: 'x' | 'y' | 'z'
       partNames?: string[]
+      /** 第 2 组起的零件旋转组；不传 = 保留原有附加组 */
+      groups?: Array<{
+        id?: string
+        tagId: string
+        inMin: number
+        inMax: number
+        outMin?: number
+        outMax?: number
+        speed: number
+        axis?: 'x' | 'y' | 'z'
+        partNames?: string[]
+      }>
     } | null,
   ) {
     if (!ids.length) return
@@ -2063,8 +2075,30 @@ export const useProjectStore = defineStore('project', () => {
         speed: opts.speed,
         axis: (opts.axis === 'x' || opts.axis === 'z' ? opts.axis : 'y') as 'x' | 'y' | 'z',
         ...(opts.scope === 'parts' ? { partNames } : {}),
-      }
-      updateObject3d(id, { animationLinks: [...others, link] }, { recordHistory: false })
+      } as Record<string, unknown>
+      const rawGroups = Array.isArray(opts.groups)
+        ? opts.groups
+        : Array.isArray((prev as { groups?: unknown[] } | undefined)?.groups)
+          ? ((prev as unknown as { groups: Array<Record<string, unknown>> }).groups as never[])
+          : []
+      const groups = (rawGroups as Array<Record<string, unknown>>)
+        .filter((g) => g && typeof g.tagId === 'string' && g.tagId)
+        .map((g, i) => ({
+          id: typeof g.id === 'string' && g.id ? g.id : 'sping_' + Date.now() + '_' + i,
+          tagId: String(g.tagId),
+          enabled: true,
+          inMin: Number(g.inMin) || 0,
+          inMax: Number(g.inMax) || 100,
+          outMin: Number(g.outMin) < 0 ? -1 : 0,
+          outMax: 1,
+          speed: Number(g.speed) || 0,
+          axis: (g.axis === 'x' || g.axis === 'z' ? g.axis : 'y') as 'x' | 'y' | 'z',
+          partNames: Array.isArray(g.partNames)
+            ? (g.partNames as unknown[]).map((n) => String(n || '').trim()).filter(Boolean)
+            : [],
+        }))
+      if (groups.length) link.groups = groups
+      updateObject3d(id, { animationLinks: [...others, link as never] }, { recordHistory: false })
     }
     bumpScene3d()
     touch()

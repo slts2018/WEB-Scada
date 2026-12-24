@@ -179,8 +179,29 @@ export interface AnimationLinkSpin extends AnimationLinkBase {
   /**
    * scope=parts 时参与旋转的模型零件名（可多选）。
    * 空数组 = 不转任何零件（需在预览里点选）。
+   * 同一组选中的零件作为一个整体，绕该组共同中心转。
    */
   partNames?: string[]
+  /**
+   * 额外的零件旋转组（第 2 组起）。每组单独点选零件、单独选控制变量，
+   * 绕该组选中零件的共同中心转。缺省 = 只有本连接自身这一组（旧工程）。
+   */
+  groups?: AnimationLinkSpinGroup[]
+}
+
+/** 持续旋转的附加零件组（第 2 组起） */
+export interface AnimationLinkSpinGroup {
+  id?: string
+  /** 本组控制变量；可与其他组相同（一起控制）或不同（分开控制） */
+  tagId: string
+  enabled?: boolean
+  inMin: number
+  inMax: number
+  outMin: number
+  outMax: number
+  speed: number
+  axis?: 'x' | 'y' | 'z'
+  partNames: string[]
 }
 
 /** 禁止使能：按变量控制是否可交互 */

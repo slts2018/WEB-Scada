@@ -4,6 +4,7 @@
  * 整模转在 focusRoot（有模型时）上叠加，不污染外层 wrap 的工程朝向。
  */
 import {
+  Box3,
   MathUtils,
   Matrix4,
   Mesh,
@@ -80,6 +81,48 @@ export function spinFromRawNode(visual: Object3DNode): ResolvedSpin | null {
   return spinFromLinks(visual)
 }
 
+function designSpinFromGroup(g: {
+  speed: number
+  axis?: 'x' | 'y' | 'z'
+  partNames?: string[]
+}): ResolvedSpin {
+  const speed = Number(g.speed) || 0
+  return {
+    factor: speed === 0 ? 0 : 1,
+    speed,
+    scope: 'parts',
+    axis: g.axis === 'x' || g.axis === 'z' ? g.axis : 'y',
+    partNames: Array.isArray(g.partNames)
+      ? g.partNames.map((p) => String(p || '').trim()).filter(Boolean)
+      : [],
+  }
+}
+
+/** 设计态：全部组（第 1 组 = 连接自身，其后为附加零件组），按满速预览 */
+export function spinGroupsFromLinks(visual: Object3DNode): ResolvedSpin[] | null {
+  const link = (visual.animationLinks ?? []).find(
+    (l): l is AnimationLinkSpin => l.type === 'spin' && l.enabled,
+  )
+  if (!link) return null
+  const first = spinFromLinks(visual)
+  if (!first) return null
+  const out: ResolvedSpin[] = [first]
+  if (Array.isArray(link.groups)) {
+    for (const g of link.groups) {
+      if (!g || g.enabled === false) continue
+      out.push(designSpinFromGroup(g))
+    }
+  }
+  return out
+}
+
+/** 运行/实时预览：优先用 bindingEngine 挂上的 .spins（含附加组） */
+export function spinGroupsFromRawNode(visual: Object3DNode): ResolvedSpin[] | null {
+  const resolved = (visual as Object3DNode & { spins?: ResolvedSpin[] | null }).spins
+  if (resolved !== undefined) return resolved
+  return spinGroupsFromLinks(visual)
+}
+
 export function makeSpinHandle(spin: ResolvedSpin, prev?: SpinHandle | null): SpinHandle {
   const partKey = spin.partNames.slice().sort().join('\0')
   const keepParts =
@@ -119,7 +162,7 @@ function ensurePartBases(obj: Object3D, handle: SpinHandle) {
     }
     if (axisParent.lengthSq() < 1e-12) axisParent.copy(axisVec(handle.axis))
     axisParent.normalize()
-    // 中心：零件几何包围盒中心，换算到父节点坐标系；绕过该点且平行于模型轴的直线自转
+    // 中心：先取零件自身几何中心；下面再统一改成本组共同中心
     const center = new Vector3()
     const geo = mesh.geometry
     if (geo) {
@@ -136,6 +179,34 @@ function ensurePartBases(obj: Object3D, handle: SpinHandle) {
       axisParent,
     })
   }
+  // 共同中心：本组所有选中零件几何包围盒（模型根节点坐标系）的并集中心。
+  // 组内零件作为一个整体绕「过该中心、平行于所选轴」的直线转，零件之间相对位置不变。
+  if (map.size) {
+    const union = new Box3()
+    const tmp = new Box3()
+    const invRoot = new Matrix4().copy(root.matrixWorld).invert()
+    for (const entry of map.values()) {
+      const mesh = entry.mesh
+      const geo = mesh.geometry
+      if (!geo) continue
+      if (!geo.boundingBox) geo.computeBoundingBox()
+      if (!geo.boundingBox || geo.boundingBox.isEmpty()) continue
+      tmp.copy(geo.boundingBox).applyMatrix4(_m.copy(invRoot).multiply(mesh.matrixWorld))
+      union.union(tmp)
+    }
+    if (!union.isEmpty()) {
+      const centerRoot = union.getCenter(new Vector3())
+      for (const entry of map.values()) {
+        const parent = entry.mesh.parent
+        const c = centerRoot.clone()
+        if (parent) {
+          c.applyMatrix4(root.matrixWorld)
+          parent.worldToLocal(c)
+        }
+        entry.center.copy(c)
+      }
+    }
+  }
   handle.partBases = map
 }
 
@@ -149,7 +220,7 @@ export function applySpinPose(obj: Object3D, handle: SpinHandle) {
     if (!handle.partBases || handle.partBases.size === 0) return
     for (const entry of handle.partBases.values()) {
       _q.setFromAxisAngle(entry.axisParent, handle.angle)
-      // 在父节点坐标系里绕「过零件中心、平行于模型轴」的直线旋转
+      // 在父节点坐标系里绕「过本组共同中心、平行于模型轴」的直线旋转
       entry.mesh.quaternion.copy(_q).multiply(entry.baseQuat)
       entry.mesh.position
         .copy(entry.basePos)

@@ -57,6 +57,24 @@ export function resolveObject3DSpin(
     (l): l is AnimationLinkSpin => l.type === 'spin' && l.enabled,
   )
   if (!link) return null
+  return resolveSpinParams(link, getTag)
+}
+
+/** 单组参数（连接自身或附加组） → 运行态 */
+function resolveSpinParams(
+  link: {
+    tagId: string
+    inMin: number
+    inMax: number
+    outMin: number
+    outMax: number
+    speed: number
+    axis?: 'x' | 'y' | 'z'
+    scope?: 'object' | 'parts'
+    partNames?: string[]
+  },
+  getTag: (tagId: string) => TagValue | undefined,
+): ResolvedSpin {
   const tag = getTag(link.tagId)
   const n = tag ? asNumber(tag.value) : null
   const bad = !tag || tag.quality === 'Bad' || tag.quality === 'Offline'
@@ -84,6 +102,28 @@ export function resolveObject3DSpin(
     axis,
     partNames,
   }
+}
+
+/**
+ * 解析全部持续旋转组：第 1 组 = 连接自身（可为整模或零件），其后为 link.groups 里的零件组。
+ * 无启用的 spin 连接时返回 null。
+ */
+export function resolveObject3DSpinGroups(
+  object: Pick<Object3DNode, 'animationLinks'>,
+  getTag: (tagId: string) => TagValue | undefined,
+): ResolvedSpin[] | null {
+  const link = (object.animationLinks ?? []).find(
+    (l): l is AnimationLinkSpin => l.type === 'spin' && l.enabled,
+  )
+  if (!link) return null
+  const out: ResolvedSpin[] = [resolveSpinParams(link, getTag)]
+  if (Array.isArray(link.groups)) {
+    for (const g of link.groups) {
+      if (!g || g.enabled === false) continue
+      out.push(resolveSpinParams({ ...g, scope: 'parts' }, getTag))
+    }
+  }
+  return out
 }
 
 /** 解析流动连接：变量 → 速度系数（变量缺失/坏质量 = 停流） */
@@ -420,6 +460,8 @@ export function resolveObject3DVisual(
   ;(object as Object3DNode & { flow?: ResolvedFlow | null }).flow = resolvedFlow
   const resolvedSpin = resolveObject3DSpin(object, getTag)
   ;(object as Object3DNode & { spin?: ResolvedSpin | null }).spin = resolvedSpin
+  const resolvedSpins = resolveObject3DSpinGroups(object, getTag)
+  ;(object as Object3DNode & { spins?: ResolvedSpin[] | null }).spins = resolvedSpins
   let quality: ResolvedObject3D['quality'] = 'Good'
 
   for (const link of object.animationLinks ?? []) {
@@ -632,6 +674,10 @@ export function collectPage3DTagIds(
     for (const b of obj.bindings ?? []) ids.add(b.tagId)
     for (const a of obj.animations ?? []) ids.add(a.tagId)
     for (const link of obj.animationLinks ?? []) ids.add(link.tagId)
+    for (const link of obj.animationLinks ?? []) {
+      if (link.type !== 'spin') continue
+      for (const g of (link as AnimationLinkSpin).groups ?? []) if (g?.tagId) ids.add(g.tagId)
+    }
     // 液位挂在罐体 children 的 liquid 上，不走 bindings/animationLinks。
     // walkObject3dTree 已递归子节点。流动主数据在 animationLinks；若对象上另有 flow.tagId 一并纳入。
     if (obj.liquid?.tagId) ids.add(obj.liquid.tagId)
