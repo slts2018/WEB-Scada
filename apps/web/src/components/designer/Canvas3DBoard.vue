@@ -91,26 +91,6 @@ const sceneLoadDetail = computed(() => {
   return `${at}/${sceneLoadTotal.value} ${name}${kind}`
 })
 
-let appliedFlowToast: { close: () => void } | null = null
-function toastAppliedFlow(message: string) {
-  appliedFlowToast?.close()
-  appliedFlowToast = ElMessage.success({ message, duration: 2000, grouping: true })
-}
-
-/** 点选无流动的模型时，复制本次会话最近一次「确定」成功的流动配置；不弹对话框。 */
-function maybePaintLastFlow(targetId: string | null | undefined) {
-  if (!targetId) return
-  if (project.handMode3d) return
-  if (project.flowConfigOpen) return
-  const cfg = project.lastAppliedFlow
-  if (!cfg) return
-  const node = findObject3dDeep(props.page.objects, targetId)
-  if (!node?.modelResourceId) return
-  if ((node.animationLinks ?? []).some((l) => l.type === 'flow')) return
-  project.setObject3dFlow([targetId], { ...cfg })
-  toastAppliedFlow('已应用流动配置')
-}
-
 function countSceneObjects(nodes: Page3D['objects']) {
   let total = 0
   walkObject3dTree(nodes, (obj) => {
@@ -1098,9 +1078,6 @@ async function initScene3D(retried = false) {
             if (meta?.ids) {
               project.setObject3dSelection(meta.ids, id ?? undefined)
               syncSelectionGizmo()
-              if (!additive && meta.ids.length === 1) {
-                maybePaintLastFlow(meta.leafId ?? id)
-              }
               return
             }
             if (additive) {

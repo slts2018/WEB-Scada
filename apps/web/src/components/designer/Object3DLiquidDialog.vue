@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
  * 「液位层」配置对话框（设计端）。
- * 选中罐体 → 新建液位层；选中液位层 → 改配置。改一项立即写入。
+ * 选中罐体 → 新建液位层（罐体已有液位层时改为编辑该液位）；选中液位层 → 改配置。改一项立即写入。
  */
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import type { Object3DNode } from '@web-scada/core'
 import {
   LIQUID_DEFAULT_COLOR,
   LIQUID_DEFAULT_IN_MAX,
@@ -22,8 +23,18 @@ const project = useProjectStore()
 const tags = useTagStore()
 
 const obj = computed(() => project.selectedObject3d)
-/** 当前选中的是液位层本身 */
-const isLiquidNode = computed(() => Boolean(obj.value?.liquid))
+/**
+ * 当前编辑的已有液位层：选中液位层本身时是它；
+ * 选中罐体时，若罐体下已有液位子对象，则是该液位层（点中罐体也能改 / 删已有液位）。
+ */
+const liquidNode = computed<Object3DNode | null>(() => {
+  const o = obj.value
+  if (!o) return null
+  if (o.liquid) return o
+  return (o.children ?? []).find((c) => Boolean(c.liquid)) ?? null
+})
+/** 当前是在编辑已有液位（而不是新建） */
+const isLiquidNode = computed(() => Boolean(liquidNode.value?.liquid))
 
 const visible = computed({
   get: () => project.liquidConfigOpen,
@@ -44,10 +55,10 @@ const inset = ref(LIQUID_DEFAULT_INSET)
 const shellOpacity = ref(0.35)
 
 watch(
-  () => [visible.value, obj.value?.id, obj.value?.liquid?.tagId] as const,
+  () => [visible.value, obj.value?.id, liquidNode.value?.id, liquidNode.value?.liquid?.tagId] as const,
   () => {
     if (!visible.value || !obj.value) return
-    const liq = obj.value.liquid
+    const liq = liquidNode.value?.liquid
     if (liq) {
       tagId.value = liq.tagId || ''
       mode.value = liq.mode === 'primitive' ? 'primitive' : 'shape'
@@ -95,9 +106,10 @@ function opts(): LiquidLevelOptions {
 /** 改一项立即写入；新建时 addLiquidLevel 会选中液位层，后续走 update */
 function apply() {
   if (!obj.value || !tagId.value) return
-  if (isLiquidNode.value) {
-    project.updateLiquidLevel(obj.value.id, opts())
-    project.setObject3dShellOpacity(obj.value.liquid!.tankId, shellOpacity.value)
+  const existing = liquidNode.value
+  if (existing?.liquid) {
+    project.updateLiquidLevel(existing.id, opts())
+    project.setObject3dShellOpacity(existing.liquid.tankId, shellOpacity.value)
     return
   }
   const tankId = obj.value.id
@@ -110,13 +122,14 @@ function apply() {
 }
 
 async function removeLiquid() {
-  if (!obj.value?.liquid) return
+  const existing = liquidNode.value
+  if (!existing?.liquid) return
   try {
     await scadaConfirm('删除当前液位层？', '删除液位', { confirmButtonText: '删除' })
   } catch {
     return
   }
-  project.removeLiquidLevel(obj.value.id)
+  project.removeLiquidLevel(existing.id)
   visible.value = false
   ElMessage.success('已删除液位层')
 }

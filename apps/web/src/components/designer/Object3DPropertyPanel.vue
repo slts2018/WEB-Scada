@@ -5,6 +5,7 @@ import type {
   AnimationLinkFlow,
   GroundSurfaceConfig,
   Page3DGround,
+  Object3DNode,
   Object3DPanel,
   Page2D,
   Page3DPresentation,
@@ -27,6 +28,7 @@ import {
   sizeMetersFromObject3d,
 } from '@web-scada/core'
 import HelpTip from '@/components/designer/HelpTip.vue'
+import { scadaConfirm } from '@/shared/ui/scadaMessageBox'
 import GroundSurfaceFields from '@/components/designer/GroundSurfaceFields.vue'
 import { useProjectStore } from '@/stores/project'
 
@@ -50,8 +52,51 @@ const imageResources = computed(() =>
 
 const animLinks = computed(() => obj.value?.animationLinks ?? [])
 
-/** 当前选中的是液位层（配置入口在「液位」对话框里） */
-const liquid = computed(() => obj.value?.liquid ?? null)
+/**
+ * 当前选中对象关联的液位层：选中液位层本身时是它；
+ * 选中罐体时，是罐体下已有的液位子对象（没有则 null）。
+ */
+const liquidNode = computed<Object3DNode | null>(() => {
+  const o = obj.value
+  if (!o) return null
+  if (o.liquid) return o
+  return (o.children ?? []).find((c) => Boolean(c.liquid)) ?? null
+})
+/** 关联液位层的配置（配置入口在「液位」对话框里） */
+const liquid = computed(() => liquidNode.value?.liquid ?? null)
+
+/** 属性面板直接删除已有液位（与液位配置窗口里的「删除液位」一致，会还原添加前的罐壁透明度） */
+async function removeLiquidFromPanel() {
+  const node = liquidNode.value
+  if (!node?.liquid) return
+  try {
+    await scadaConfirm('删除当前液位层？', '删除液位', { confirmButtonText: '删除' })
+  } catch {
+    return
+  }
+  project.removeLiquidLevel(node.id)
+  ElMessage.success('已删除液位层')
+}
+
+/** 属性面板直接删除流动效果（与流动配置窗口里的「删除流动效果」一致） */
+async function removeFlowFromPanel() {
+  const ids =
+    multiCount.value > 1
+      ? project.selectedObject3dIds
+      : obj.value
+        ? [obj.value.id]
+        : []
+  if (!ids.length) return
+  try {
+    await scadaConfirm(`删除 ${ids.length} 个对象上的流动效果？`, '删除流动效果', {
+      confirmButtonText: '删除',
+    })
+  } catch {
+    return
+  }
+  project.setObject3dFlow(ids, null)
+  ElMessage.success('已删除流动效果')
+}
 /** 流动连接挂在主选对象上（配置入口在「流动」对话框里） */
 const flowLink = computed(() => {
   const link = (obj.value?.animationLinks ?? []).find((l) => l.type === 'flow')
@@ -493,6 +538,11 @@ const panelSummary = computed(() => {
             <span class="swatch"><i :style="{ background: liquid.color }" />{{ liquid.color }}</span>
           </div>
         </div>
+        <div v-if="liquid" class="ops effect-delete">
+          <el-button type="danger" plain size="small" style="flex: 1" @click="removeLiquidFromPanel">
+            删除液位
+          </el-button>
+        </div>
       </el-collapse-item>
 
       <el-collapse-item
@@ -534,6 +584,11 @@ const panelSummary = computed(() => {
               <i :style="{ background: flowLink.color || '#67e8f9' }" />{{ flowLink.color || '默认青' }}
             </span>
           </div>
+        </div>
+        <div v-if="flowLink" class="ops effect-delete">
+          <el-button type="danger" plain size="small" style="flex: 1" @click="removeFlowFromPanel">
+            删除流动效果
+          </el-button>
         </div>
       </el-collapse-item>
 
@@ -1041,6 +1096,10 @@ label {
 .ops {
   display: flex;
   gap: 8px;
+}
+
+.effect-delete {
+  margin-top: 8px;
 }
 
 .anim-summary {
