@@ -96,6 +96,8 @@ export const useProjectStore = defineStore('project', () => {
   )
   const published = ref<PublishPackage | null>(null)
   const dirty = ref(false)
+  /** 文档内容世代：touch 递增；save 用它判断落盘期间是否又有修改 */
+  const docEpoch = ref(0)
   const projectList = ref<ProjectIndexItem[]>([])
   const selectedWidgetIds = ref<string[]>([])
   const snapEnabled = ref(true)
@@ -232,6 +234,7 @@ export const useProjectStore = defineStore('project', () => {
   function touch() {
     document.value.meta.updatedAt = Date.now()
     dirty.value = true
+    docEpoch.value += 1
   }
 
   function clearHistory() {
@@ -2720,7 +2723,20 @@ log('script ready · ' + (context.trigger || 'try'))
   }
 
   async function save(): Promise<ProjectDocument> {
+    const epoch = docEpoch.value
     const saved = await saveProjectDocument(document.value)
+    // 请求发出后若又改过，不能用服务端旧快照覆盖本地，否则点选/编辑会在自动保存返回时丢失，
+    // 且 dirty 被清掉后不会再落盘（液位零件选择刷新后消失即此竞态）。
+    if (epoch !== docEpoch.value) {
+      if (saved?.meta?.updatedAt != null) {
+        const local = Number(document.value.meta.updatedAt) || 0
+        const remote = Number(saved.meta.updatedAt) || 0
+        document.value.meta.updatedAt = Math.max(local, remote)
+      }
+      dirty.value = true
+      await refreshList()
+      return document.value
+    }
     document.value = normalizeProjectDocument(saved)
     dirty.value = false
     await refreshList()
