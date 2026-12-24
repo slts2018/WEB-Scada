@@ -1,6 +1,7 @@
 import type {
   AnimationLink,
   AnimationLinkFlow,
+  AnimationLinkSpin,
   Object3DNode,
   Page2D,
   Page3D,
@@ -34,6 +35,46 @@ export interface ResolvedFlow {
   alpha?: number
   /** 光晕强度 0~1（缺省 0 = 纯色，不要光晕） */
   glow: number
+}
+
+/** 持续旋转的运行态参数 */
+export interface ResolvedSpin {
+  /** 速度系数（变量量程映射结果；0 = 停止） */
+  factor: number
+  /** 满速角速度（度/秒，带符号） */
+  speed: number
+  scope: 'object' | 'parts'
+  axis: 'x' | 'y' | 'z'
+  partNames: string[]
+}
+
+/** 解析持续旋转连接：变量 → 角速度系数（变量缺失/坏质量/值为 0 = 停止） */
+export function resolveObject3DSpin(
+  object: Pick<Object3DNode, 'animationLinks'>,
+  getTag: (tagId: string) => TagValue | undefined,
+): ResolvedSpin | null {
+  const link = (object.animationLinks ?? []).find(
+    (l): l is AnimationLinkSpin => l.type === 'spin' && l.enabled,
+  )
+  if (!link) return null
+  const tag = getTag(link.tagId)
+  const n = tag ? asNumber(tag.value) : null
+  const bad = !tag || tag.quality === 'Bad' || tag.quality === 'Offline'
+  let factor = n === null || bad ? 0 : mapRange(n, link.inMin, link.inMax, link.outMin, link.outMax)
+  // 与流动一致：值为 0 停止；未开正负方向时负输入不反转，只停
+  if (n !== null && (n === 0 || (Number(link.outMin) >= 0 && n < 0))) factor = 0
+  const scope = link.scope === 'parts' ? 'parts' : 'object'
+  const axis = link.axis === 'x' || link.axis === 'z' ? link.axis : 'y'
+  const partNames = Array.isArray(link.partNames)
+    ? link.partNames.map((p) => String(p || '').trim()).filter(Boolean)
+    : []
+  return {
+    factor,
+    speed: Number(link.speed) || 0,
+    scope,
+    axis,
+    partNames,
+  }
 }
 
 /** 解析流动连接：变量 → 速度系数（变量缺失/坏质量 = 停流） */
@@ -87,6 +128,8 @@ export interface ResolvedObject3D {
   liquidLevel: number | null
   /** 管道流动参数（无流动连接 = null） */
   flow: ResolvedFlow | null
+  /** 持续旋转参数（无旋转连接 = null） */
+  spin: ResolvedSpin | null
   /**
    * 动画/绑定/质量是否主动改了颜色。
    * GLTF 模型仅在此为 true 时才允许整模染色，否则保留原材质。
@@ -164,6 +207,7 @@ export const OBJECT3D_LINK_TYPES = [
   'textIn',
   'enable',
   'flow',
+  'spin',
 ] as const
 export type Object3DLinkType = (typeof OBJECT3D_LINK_TYPES)[number]
 
@@ -342,8 +386,9 @@ function applyObject3DLink(
     return
   }
 
-  // 流动不改姿态/颜色，由渲染层按变量算速度
+  // 流动/持续旋转不改姿态/颜色，由渲染层按变量算速度
   if (link.type === 'flow') return
+  if (link.type === 'spin') return
 
   if (link.type === 'enable') {
     const truthy = Boolean(tag.value)
@@ -364,6 +409,8 @@ export function resolveObject3DVisual(
   const resolvedFlow = resolveObject3DFlow(object, getTag)
   // 挂到克隆对象：applyVisual / flowFromRawNode 才能用映射后的系数（含负系数换向）
   ;(object as Object3DNode & { flow?: ResolvedFlow | null }).flow = resolvedFlow
+  const resolvedSpin = resolveObject3DSpin(object, getTag)
+  ;(object as Object3DNode & { spin?: ResolvedSpin | null }).spin = resolvedSpin
   let quality: ResolvedObject3D['quality'] = 'Good'
 
   for (const link of object.animationLinks ?? []) {
@@ -543,6 +590,7 @@ export function resolveObject3DVisual(
     liquidLevel,
     colorTinted: flags.colorTinted,
     flow: resolvedFlow,
+    spin: resolvedSpin,
   }
 }
 

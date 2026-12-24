@@ -109,6 +109,7 @@ export const useProjectStore = defineStore('project', () => {
   const liquidConfigOpen = ref(false)
   /** 打开 3D「管道流动」配置对话框 */
   const flowConfigOpen = ref(false)
+  const spinConfigOpen = ref(false)
   /** 本次会话最近一次「确定」成功写入的完整流动配置（不写入工程文档，删除流动不清空） */
   const lastAppliedFlow = ref<{
     tagId: string
@@ -1032,6 +1033,14 @@ export const useProjectStore = defineStore('project', () => {
   function closeFlowConfig() {
     flowConfigOpen.value = false
   }
+  function openSpinConfig() {
+    if (!selectedObject3d.value) return
+    spinConfigOpen.value = true
+  }
+  function closeSpinConfig() {
+    spinConfigOpen.value = false
+  }
+
 
   function rememberAppliedFlow(
     opts: NonNullable<(typeof lastAppliedFlow)['value']>,
@@ -2008,6 +2017,59 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /** 选中本页所有"用同一模型"的对象（一键选中整张管网） */
+
+  /**
+   * 写入/删除持续旋转连接（type=spin）。
+   * opts=null 删除；同一对象只保留一条 spin。
+   */
+  function setObject3dSpin(
+    ids: string[],
+    opts: {
+      tagId: string
+      scope: 'object' | 'parts'
+      inMin: number
+      inMax: number
+      outMin?: number
+      outMax?: number
+      speed: number
+      axis?: 'x' | 'y' | 'z'
+      partNames?: string[]
+    } | null,
+  ) {
+    if (!ids.length) return
+    for (const id of ids) {
+      const node = findObject3dById(id)
+      if (!node) continue
+      const others = (node.animationLinks ?? []).filter((l) => l.type !== 'spin')
+      if (!opts) {
+        updateObject3d(id, { animationLinks: others }, { recordHistory: false })
+        continue
+      }
+      if (!opts.tagId) continue
+      const prev = (node.animationLinks ?? []).find((l) => l.type === 'spin')
+      const partNames = Array.isArray(opts.partNames)
+        ? opts.partNames.map((n) => String(n || '').trim()).filter(Boolean)
+        : []
+      const link = {
+        id: prev?.id ?? ('spin_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+        type: 'spin' as const,
+        enabled: true,
+        tagId: opts.tagId,
+        scope: opts.scope === 'parts' ? ('parts' as const) : ('object' as const),
+        inMin: opts.inMin,
+        inMax: opts.inMax,
+        outMin: opts.outMin ?? 0,
+        outMax: opts.outMax ?? 1,
+        speed: opts.speed,
+        axis: (opts.axis === 'x' || opts.axis === 'z' ? opts.axis : 'y') as 'x' | 'y' | 'z',
+        ...(opts.scope === 'parts' ? { partNames } : {}),
+      }
+      updateObject3d(id, { animationLinks: [...others, link] }, { recordHistory: false })
+    }
+    bumpScene3d()
+    touch()
+  }
+
   function selectObject3dsByModel(resourceId: string): number {
     const page = activePage3d.value
     if (!page || !resourceId) return 0
@@ -2982,6 +3044,7 @@ log('script ready · ' + (context.trigger || 'try'))
     animationConnectionTab,
     liquidConfigOpen,
     flowConfigOpen,
+    spinConfigOpen,
     lastAppliedFlow,
     object3dPanelEditorOpen,
     object3dModelEditorOpen,
@@ -3037,7 +3100,9 @@ log('script ready · ' + (context.trigger || 'try'))
     openLiquidConfig,
     closeLiquidConfig,
     openFlowConfig,
+    openSpinConfig,
     closeFlowConfig,
+    closeSpinConfig,
     rememberAppliedFlow,
     openObject3dPanelEditor,
     closeObject3dPanelEditor,
@@ -3092,6 +3157,7 @@ log('script ready · ' + (context.trigger || 'try'))
     setObject3dShellOpacity,
     addGlassLiquidTank,
     setObject3dFlow,
+    setObject3dSpin,
     selectObject3dsByModel,
     findObject3dById,
     removeObjectsUsingModelResource,

@@ -67,6 +67,14 @@ import { isAdditivePointer, installPointerModifierTracker } from '@/shared/desig
 import { closestEulerDegrees, roundDeg } from '@/shared/three/eulerDegrees'
 import { fitCameraToBox, unionObjectBoxes } from '@/shared/three/modelFit'
 import { assignLiquidPartIds } from '@/shared/three/liquidPartIds'
+import {
+  advanceSpin,
+  clearSpinPose,
+  makeSpinHandle,
+  spinFromLinks,
+  spinFromRawNode,
+  type SpinHandle,
+} from '@/shared/three/createScene3DSpin'
 import { classifyRuntimeTap } from '@/shared/three/runtimeTapGate'
 import { disposeLoadedModelGraph, loadModelObject } from '@/shared/three/modelLoader'
 import { applyScenePresentation } from '@/shared/three/scenePresentation'
@@ -897,6 +905,9 @@ export function createScene3D(
 
   /** 管道流动：按物体 id 记录材质句柄，tick 里推进时间并保持出帧 */
   const flowObjects = new Map<string, FlowHandle>()
+  /** 持续旋转：按对象累计角度，每帧推进 */
+  const spinObjects = new Map<string, SpinHandle>()
+  let lastSpinNow = 0
   /** 算"管壁朝向相机那一面"的绕管角用的临时量（每帧复用，避免 GC） */
   const flowFaceDir = new Vector3()
   const flowFacePerp = new Vector3()
@@ -1176,12 +1187,24 @@ export function createScene3D(
   } | null = null
   let multiWorldStarts: Map<string, Vector3> | null = null
 
-  const snapshotLocal = (obj: Object3D) => ({
-    position: obj.position.clone(),
-    rotation: new Vector3(obj.rotation.x, obj.rotation.y, obj.rotation.z),
-    quaternion: obj.quaternion.clone(),
-    scale: obj.scale.clone(),
-  })
+
+  const stripSpinBeforeCapture = (obj: Object3D) => {
+    const id = obj.userData[USER_DATA_ID] as string | undefined
+    if (!id) return
+    const handle = spinObjects.get(id)
+    if (!handle) return
+    clearSpinPose(obj, handle)
+  }
+
+  const snapshotLocal = (obj: Object3D) => {
+    stripSpinBeforeCapture(obj)
+    return {
+      position: obj.position.clone(),
+      rotation: new Vector3(obj.rotation.x, obj.rotation.y, obj.rotation.z),
+      quaternion: obj.quaternion.clone(),
+      scale: obj.scale.clone(),
+    }
+  }
 
   /**
    * 超过这个数量就不逐个画选中黄框、也不给每根管子叠自发光。
@@ -2026,6 +2049,7 @@ export function createScene3D(
     if (node.liquid) applyLiquidVisual(obj, node)
     // 流动：挂载时先按满速预览出一版（有实时预览/运行时会按变量速度覆盖）
     if (flowFromRawNode(node)) applyFlowVisual(obj, node)
+    if (spinFromRawNode(node) || spinFromLinks(node)) applySpinVisual(obj, node)
     // 按需渲染：挂上对象后必须刷一帧，否则要等拖拽/滚轮才看得见（远程慢加载时像黑屏）
     invalidate()
     if (reportDone) {
@@ -2675,7 +2699,41 @@ export function createScene3D(
     }
     // 管道流动（加性效果，放在通用材质逻辑之后）
     applyFlowVisual(obj, visual)
+    applySpinVisual(obj, visual)
     invalidate()
+  }
+
+
+  /**
+   * 持续旋转：登记/更新角速度。
+   * 设计态（无实时预览）按满速转，方便直接看见；运行/预览跟变量，factor=0 停止。
+   */
+  const applySpinVisual = (obj: Object3D, visual: Object3DNode) => {
+    const spin = flowPlayback ? spinFromRawNode(visual) : spinFromLinks(visual)
+    const stale = spinObjects.get(visual.id)
+    if (!spin) {
+      if (stale) {
+        clearSpinPose(obj, stale)
+        spinObjects.delete(visual.id)
+        invalidate()
+      }
+      return
+    }
+    if (spin.scope === 'parts' && spin.partNames.length === 0) {
+      if (stale) {
+        clearSpinPose(obj, stale)
+        spinObjects.delete(visual.id)
+        invalidate()
+      }
+      return
+    }
+    if (!obj.userData.focusRoot) {
+      obj.userData.scadaSpinBaseEuler = [obj.rotation.x, obj.rotation.y, obj.rotation.z]
+    }
+    const handle = makeSpinHandle(spin, stale ?? null)
+    spinObjects.set(visual.id, handle)
+    advanceSpin(obj, handle, 0)
+    schedule()
   }
 
   const setFlowPlayback = (on: boolean) => {
@@ -2685,14 +2743,20 @@ export function createScene3D(
       flowObjects.clear()
       for (const [id, obj] of objectMap) {
         const node = nodeMap.get(id)
-        if (node) applyFlowVisual(obj, node)
+        if (node) {
+          applyFlowVisual(obj, node)
+          applySpinVisual(obj, node)
+        }
       }
       invalidate()
       return
     }
     for (const [id, obj] of objectMap) {
       const node = nodeMap.get(id)
-      if (node) applyFlowVisual(obj, node)
+      if (node) {
+        applyFlowVisual(obj, node)
+        applySpinVisual(obj, node)
+      }
     }
     invalidate()
   }
@@ -3641,6 +3705,22 @@ export function createScene3D(
       controls.enableDamping = restoreDampingAfterSuppress
       restoreDampingAfterSuppress = false
     }
+    // 持续旋转：按帧推进角度
+    if (spinObjects.size) {
+      const spinNow = now
+      const dt = lastSpinNow > 0 ? Math.min(0.05, Math.max(0, (spinNow - lastSpinNow) / 1000)) : 0
+      lastSpinNow = spinNow
+      for (const [id, handle] of spinObjects) {
+        const obj = objectMap.get(id)
+        if (!obj) {
+          spinObjects.delete(id)
+          continue
+        }
+        advanceSpin(obj, handle, dt)
+      }
+    } else {
+      lastSpinNow = 0
+    }
     // 管道流动：推进条纹相位；有流动在跑就必须持续出帧（按需渲染）
     if (flowObjects.size) {
       const seconds = now / 1000
@@ -3656,7 +3736,7 @@ export function createScene3D(
     const canTickUpdate =
       !orbitPointer && !gizmoDragging && !runtimeDrag && !suppressing
     const damped = canTickUpdate ? controls.update() : false
-    const moving = continuousRender || damped || flowObjects.size > 0
+    const moving = continuousRender || damped || flowObjects.size > 0 || spinObjects.size > 0
     if (lodDirty || damped || continuousRender) {
       for (const lod of lodList) lod.update(camera)
       lodDirty = false

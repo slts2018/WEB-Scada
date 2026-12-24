@@ -26,6 +26,7 @@ export type AnimationLinkType =
   | 'dragZ'
   | 'enable'
   | 'flow'
+  | 'spin'
 
 export interface AnimationLinkBase {
   id: string
@@ -155,6 +156,33 @@ export interface AnimationLinkFlow extends AnimationLinkBase {
   width?: number
 }
 
+/**
+ * 持续旋转（3D 专用）：变量 → 角速度系数，绕选定轴不停转。
+ * 与 rotX/Y/Z（变量映射到固定角度）不同；变量为 0 时停止，正负可控制方向。
+ */
+export interface AnimationLinkSpin extends AnimationLinkBase {
+  type: 'spin'
+  /** object = 整模自转；parts = 只转勾选零件 */
+  scope: 'object' | 'parts'
+  /** 变量量程下限 */
+  inMin: number
+  /** 变量量程上限 */
+  inMax: number
+  /** 量程映射出的速度系数下限（一般 0；开正负方向时为 -1） */
+  outMin: number
+  /** 量程映射出的速度系数上限（一般 1） */
+  outMax: number
+  /** 满速角速度（度/秒）；负值 = 反向。最终角速度 = speed × factor */
+  speed: number
+  /** 旋转轴，默认 y（竖直） */
+  axis?: 'x' | 'y' | 'z'
+  /**
+   * scope=parts 时参与旋转的模型零件名（可多选）。
+   * 空数组 = 不转任何零件（需在预览里点选）。
+   */
+  partNames?: string[]
+}
+
 /** 禁止使能：按变量控制是否可交互 */
 export interface AnimationLinkEnable extends AnimationLinkBase {
   type: 'enable'
@@ -170,6 +198,7 @@ export type AnimationLink =
   | AnimationLinkInput
   | AnimationLinkEnable
   | AnimationLinkFlow
+  | AnimationLinkSpin
 
 /** 需要运行时点击/拖拽交互的动画类型 */
 export const INTERACTIVE_LINK_TYPES: AnimationLinkType[] = [
@@ -287,6 +316,10 @@ export const OBJECT3D_LINK_TREE: Array<{
   {
     group: '流动',
     items: [{ type: 'flow', label: '管道流动' }],
+  },
+  {
+    group: '持续旋转',
+    items: [{ type: 'spin', label: '持续旋转' }],
   },
   {
     group: '鼠标动作',

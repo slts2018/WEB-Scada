@@ -1,0 +1,166 @@
+/**
+ * 3D 持续旋转：整模 / 零件绕轴不停转。
+ * 角速度 = speed(度/秒) × factor；factor 由变量量程映射，0 则停止。
+ * 整模转在 focusRoot（有模型时）上叠加，不污染外层 wrap 的工程朝向。
+ */
+import {
+  MathUtils,
+  Mesh,
+  Quaternion,
+  Vector3,
+  type Object3D,
+} from 'three'
+import type { AnimationLinkSpin, Object3DNode } from '@web-scada/core'
+import type { ResolvedSpin } from '@/shared/runtime/bindingEngine3d'
+import { assignLiquidPartIds } from '@/shared/three/liquidPartIds'
+
+export type SpinHandle = {
+  scope: 'object' | 'parts'
+  axis: 'x' | 'y' | 'z'
+  /** 当前角速度 rad/s */
+  rateRad: number
+  /** 累计角 rad */
+  angle: number
+  partNames: string[]
+  partKey: string
+  partBases: Map<string, { mesh: Mesh; baseQuat: Quaternion }> | null
+}
+
+const AXIS_X = new Vector3(1, 0, 0)
+const AXIS_Y = new Vector3(0, 1, 0)
+const AXIS_Z = new Vector3(0, 0, 1)
+const _q = new Quaternion()
+
+function axisVec(axis: 'x' | 'y' | 'z'): Vector3 {
+  return axis === 'x' ? AXIS_X : axis === 'z' ? AXIS_Z : AXIS_Y
+}
+
+export function spinTargetRoot(obj: Object3D): Object3D {
+  const focus = obj.userData.focusRoot as Object3D | undefined
+  return focus || obj
+}
+
+/** 设计态：有启用的 spin 连接则按满速（factor=±1 看 speed 符号）预览 */
+export function spinFromLinks(visual: Object3DNode): ResolvedSpin | null {
+  const link = (visual.animationLinks ?? []).find(
+    (l): l is AnimationLinkSpin => l.type === 'spin' && l.enabled,
+  )
+  if (!link) return null
+  const scope = link.scope === 'parts' ? 'parts' : 'object'
+  const axis = link.axis === 'x' || link.axis === 'z' ? link.axis : 'y'
+  const speed = Number(link.speed) || 0
+  const partNames = Array.isArray(link.partNames)
+    ? link.partNames.map((p) => String(p || '').trim()).filter(Boolean)
+    : []
+  return {
+    factor: speed === 0 ? 0 : 1,
+    speed,
+    scope,
+    axis,
+    partNames,
+  }
+}
+
+/** 运行/实时预览：优先用 bindingEngine 挂上的 .spin */
+export function spinFromRawNode(visual: Object3DNode): ResolvedSpin | null {
+  const resolved = (visual as Object3DNode & { spin?: ResolvedSpin | null }).spin
+  if (resolved !== undefined) return resolved
+  return spinFromLinks(visual)
+}
+
+export function makeSpinHandle(spin: ResolvedSpin, prev?: SpinHandle | null): SpinHandle {
+  const partKey = spin.partNames.slice().sort().join('\0')
+  const keepParts =
+    prev &&
+    prev.scope === 'parts' &&
+    spin.scope === 'parts' &&
+    prev.partKey === partKey &&
+    prev.axis === spin.axis
+      ? prev.partBases
+      : null
+  return {
+    scope: spin.scope,
+    axis: spin.axis,
+    rateRad: MathUtils.degToRad(spin.speed * spin.factor),
+    angle: prev?.angle ?? 0,
+    partNames: [...spin.partNames],
+    partKey,
+    partBases: keepParts,
+  }
+}
+
+function ensurePartBases(obj: Object3D, handle: SpinHandle) {
+  if (handle.partBases) return
+  const root = spinTargetRoot(obj)
+  const ids = assignLiquidPartIds(root)
+  const map = new Map<string, { mesh: Mesh; baseQuat: Quaternion }>()
+  const wanted = new Set(handle.partNames)
+  for (const [mesh, name] of ids) {
+    if (!wanted.has(name)) continue
+    map.set(name, { mesh, baseQuat: mesh.quaternion.clone() })
+  }
+  handle.partBases = map
+}
+
+/** 按当前 angle 把旋转写到场景对象（不改工程 transform） */
+export function applySpinPose(obj: Object3D, handle: SpinHandle) {
+  if (handle.scope === 'parts') {
+    if (!handle.partNames.length || handle.rateRad === 0 && handle.angle === 0) {
+      // 仍要能清掉旧姿态
+    }
+    ensurePartBases(obj, handle)
+    if (!handle.partBases || handle.partBases.size === 0) return
+    _q.setFromAxisAngle(axisVec(handle.axis), handle.angle)
+    for (const entry of handle.partBases.values()) {
+      entry.mesh.quaternion.copy(entry.baseQuat).multiply(_q)
+    }
+    return
+  }
+  const target = spinTargetRoot(obj)
+  // 有 focusRoot：只转模型内容，外层 wrap 仍是工程朝向
+  if (target !== obj) {
+    target.quaternion.setFromAxisAngle(axisVec(handle.axis), handle.angle)
+    return
+  }
+  // 无 focusRoot 的图元：先恢复工程朝向再叠加轴转
+  const base = obj.userData.scadaSpinBaseEuler as [number, number, number] | undefined
+  if (base) {
+    obj.rotation.set(base[0], base[1], base[2])
+  }
+  obj.rotateOnAxis(axisVec(handle.axis), handle.angle)
+}
+
+/** 推进角度并应用；返回是否仍在转（需要续帧） */
+export function advanceSpin(obj: Object3D, handle: SpinHandle, dtSec: number): boolean {
+  if (handle.rateRad !== 0) {
+    handle.angle += handle.rateRad * dtSec
+    // 防止角度无限增大
+    if (handle.angle > Math.PI * 8 || handle.angle < -Math.PI * 8) {
+      handle.angle = ((handle.angle + Math.PI) % (Math.PI * 2)) - Math.PI
+      // 零件基姿态不变；整模用绝对角，归一化后视觉连续
+      if (handle.scope === 'parts' && handle.partBases) {
+        // 角度折叠后仍用同一 baseQuat × q(angle)
+      }
+    }
+  }
+  applySpinPose(obj, handle)
+  return handle.rateRad !== 0
+}
+
+/** 去掉视觉旋转，恢复零件/模型基姿态（写回工程朝向前调用） */
+export function clearSpinPose(obj: Object3D, handle: SpinHandle) {
+  if (handle.scope === 'parts') {
+    if (!handle.partBases) return
+    for (const entry of handle.partBases.values()) {
+      entry.mesh.quaternion.copy(entry.baseQuat)
+    }
+    return
+  }
+  const target = spinTargetRoot(obj)
+  if (target !== obj) {
+    target.quaternion.identity()
+    return
+  }
+  const base = obj.userData.scadaSpinBaseEuler as [number, number, number] | undefined
+  if (base) obj.rotation.set(base[0], base[1], base[2])
+}

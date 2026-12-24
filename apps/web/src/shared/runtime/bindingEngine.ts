@@ -3,6 +3,7 @@ import type {
   AnimationLinkColor,
   AnimationLinkEnable,
   AnimationLinkFlow,
+  AnimationLinkSpin,
   AnimationLinkHide,
   AnimationLinkInput,
   AnimationLinkRange,
@@ -1255,6 +1256,20 @@ export function createAnimationLink(
         style: 'skin',
         axis: 'auto',
       } satisfies AnimationLinkFlow
+    case 'spin':
+      return {
+        ...base,
+        type,
+        enabled: true,
+        scope: 'object',
+        inMin: 0,
+        inMax: 100,
+        outMin: 0,
+        outMax: 1,
+        speed: 45,
+        axis: 'y',
+        partNames: [],
+      } satisfies AnimationLinkSpin
   }
 }
 

@@ -796,6 +796,29 @@ function outLabel(type: AnimationLinkType): string {
             </div>
             <p class="flow-hint">速度和箭头样式在对象属性的「流动配置」里。变量达到最大值时为满速。</p>
           </template>
+          <template v-else-if="activeLink.type === 'spin'">
+            <div class="field-row">
+              <label class="field">
+                <span>变量最小值</span>
+                <el-input-number
+                  size="small"
+                  controls-position="right"
+                  :model-value="activeLink.inMin"
+                  @update:model-value="(v: number | undefined) => updateRangeField('inMin', v)"
+                />
+              </label>
+              <label class="field">
+                <span>变量最大值</span>
+                <el-input-number
+                  size="small"
+                  controls-position="right"
+                  :model-value="activeLink.inMax"
+                  @update:model-value="(v: number | undefined) => updateRangeField('inMax', v)"
+                />
+              </label>
+            </div>
+            <p class="flow-hint">角速度、旋转轴和零件点选在对象属性的「持续旋转配置」里。与「旋转 X/Y/Z」不同：这是持续转，不是映射到固定角度。</p>
+          </template>
 
           <template v-else-if="activeRangeLink">
             <div class="field-row">

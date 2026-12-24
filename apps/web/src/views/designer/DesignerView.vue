@@ -32,6 +32,7 @@ import Object3DModelEditorDialog from '@/components/designer/Object3DModelEditor
 import Object3DPanelPageEditorDialog from '@/components/designer/Object3DPanelPageEditorDialog.vue'
 import Object3DLiquidDialog from '@/components/designer/Object3DLiquidDialog.vue'
 import Object3DFlowDialog from '@/components/designer/Object3DFlowDialog.vue'
+import Object3DSpinDialog from '@/components/designer/Object3DSpinDialog.vue'
 import { useProjectStore, type ProjectImportPhase, type SiteExportPhase } from '@/stores/project'
 import { ensureOutputLogSync, useOutputLogStore } from '@/stores/outputLog'
 import { useTagStore } from '@/stores/tag'
@@ -1351,6 +1352,7 @@ onUnmounted(() => {
   <Object3DPanelPageEditorDialog />
   <Object3DLiquidDialog />
   <Object3DFlowDialog />
+  <Object3DSpinDialog />
 
   <el-dialog
     v-model="scriptVisible"

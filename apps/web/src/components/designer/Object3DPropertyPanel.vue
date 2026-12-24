@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type {
-  AnimationLinkFlow,
+AnimationLinkFlow,
+  AnimationLinkSpin,
   GroundSurfaceConfig,
   Page3DGround,
   Object3DNode,
@@ -42,7 +43,7 @@ const page3d = computed(() => project.activePage3d)
 const scenePres = computed(() => resolvePage3DPresentation(page3d.value?.presentation))
 /** 场景 / 对象属性分类：默认全部展开 */
 const sceneCollapse = ref<string[]>(['env', 'ground', 'grid', 'sun', 'camera'])
-const objectCollapse = ref<string[]>(['basic', 'ground', 'transform', 'panel', 'liquid', 'flow', 'animLink'])
+const objectCollapse = ref<string[]>(['basic', 'ground', 'transform', 'panel', 'liquid', 'flow', 'spin', 'animLink'])
 
 /** 纯面板：无模型，属性栏不显示旋转，缩放改控面板宽高 */
 const isPanelOnly = computed(
@@ -191,6 +192,25 @@ async function removeFlowFromPanel() {
   }
   project.setObject3dFlow(ids, null)
   ElMessage.success('已删除流动效果')
+}
+
+const spinLink = computed(() => {
+  const link = (obj.value?.animationLinks ?? []).find((l) => l.type === 'spin')
+  return link as AnimationLinkSpin | undefined
+})
+const spinHelp = computed(() => {
+  return '持续旋转：整模自转或点选零件自转，由变量控制转速与方向（0 停止）。与动画连接里的「旋转 X/Y/Z」（映射到固定角度）不同。'
+})
+async function removeSpinFromPanel() {
+  const o = obj.value
+  if (!o) return
+  try {
+    await scadaConfirm('删除当前对象的持续旋转？', '删除持续旋转', { confirmButtonText: '删除' })
+  } catch {
+    return
+  }
+  project.setObject3dSpin([o.id], null)
+  ElMessage.success('已删除持续旋转')
 }
 /** 流动连接挂在主选对象上（配置入口在「流动」对话框里） */
 const flowLink = computed(() => {
@@ -771,10 +791,55 @@ const panelSummary = computed(() => {
         </div>
       </el-collapse-item>
 
+
+      <el-collapse-item
+        v-if="!isPanelOnly && !isTile"
+        name="spin"
+      >
+        <template #title>
+          <span class="collapse-title">
+            5 · 持续旋转
+            <HelpTip :content="spinHelp" />
+          </span>
+        </template>
+        <div class="ops">
+          <el-button
+            type="primary"
+            size="small"
+            style="flex: 1"
+            @click="project.openSpinConfig()"
+          >
+            {{ spinLink ? '持续旋转配置…' : '添加持续旋转…' }}
+          </el-button>
+        </div>
+        <div v-if="spinLink" class="summary-list summary-edit">
+          <div class="summary-item">
+            <span>范围</span>
+            <span>{{ spinLink.scope === 'parts' ? '零件自转' : '整模自转' }}</span>
+          </div>
+          <div class="summary-item">
+            <span>轴</span>
+            <span>{{ (spinLink.axis || 'y').toUpperCase() }}</span>
+          </div>
+          <div class="summary-item">
+            <span>满速</span>
+            <span>{{ spinLink.speed }} °/s</span>
+          </div>
+          <div v-if="spinLink.scope === 'parts'" class="summary-item">
+            <span>零件</span>
+            <span>{{ (spinLink.partNames || []).length ? (spinLink.partNames || []).join(', ') : '未选' }}</span>
+          </div>
+        </div>
+        <div v-if="spinLink" class="ops effect-delete">
+          <el-button type="danger" plain size="small" style="flex: 1" @click="removeSpinFromPanel">
+            删除持续旋转
+          </el-button>
+        </div>
+      </el-collapse-item>
       <el-collapse-item name="animLink">
         <template #title>
           <span class="collapse-title">
-            {{ isPanelOnly ? '6 · 动画连接' : '5 · 动画连接' }}
+            {{ isPanelOnly ? '6 · 动画连接' : '6 · 动画连接' }}
             <HelpTip content="位移、颜色、拖拽写、属性绑定、事件等均在此配置（与对话框为同一份数据）" />
           </span>
         </template>
