@@ -28,11 +28,14 @@ import {
   sizeMetersFromObject3d,
 } from '@web-scada/core'
 import HelpTip from '@/components/designer/HelpTip.vue'
+import { useTagStore } from '@/stores/tag'
+import { formatTagOptionLabel } from '@/shared/runtime/tagLabel'
 import { scadaConfirm } from '@/shared/ui/scadaMessageBox'
 import GroundSurfaceFields from '@/components/designer/GroundSurfaceFields.vue'
 import { useProjectStore } from '@/stores/project'
 
 const project = useProjectStore()
+const tags = useTagStore()
 const obj = computed(() => project.selectedObject3d)
 const multiCount = computed(() => project.selectedObject3dIds.length)
 const page3d = computed(() => project.activePage3d)
@@ -65,6 +68,43 @@ const liquidNode = computed<Object3DNode | null>(() => {
 /** 关联液位层的配置（配置入口在「液位」对话框里） */
 const liquid = computed(() => liquidNode.value?.liquid ?? null)
 
+/**
+ * 属性面板直接改已有液位（变量 / 量程 / 生成方式 / 液体色），与「液位配置」对话框写同一份数据。
+ * 选中罐体时写它下面的液位子对象；选中液位层本身时写它自己。
+ * 必须带上原生成方式：updateLiquidLevel 未传 mode 时会按「沿用罐体形状」重算。
+ */
+function patchLiquidFromPanel(partial: {
+  tagId?: string
+  inMin?: number
+  inMax?: number
+  mode?: 'shape' | 'primitive'
+  color?: string
+}) {
+  const node = liquidNode.value
+  const liq = node?.liquid
+  if (!node || !liq) return
+  if (partial.tagId !== undefined && !partial.tagId) return
+  project.updateLiquidLevel(node.id, {
+    mode: liq.mode === 'primitive' ? 'primitive' : 'shape',
+    ...partial,
+  })
+}
+
+function setLiquidTagFromPanel(v: unknown) {
+  patchLiquidFromPanel({ tagId: String(v ?? '') })
+}
+function setLiquidModeFromPanel(v: unknown) {
+  patchLiquidFromPanel({ mode: v === 'primitive' ? 'primitive' : 'shape' })
+}
+function setLiquidRangeFromPanel(which: 'inMin' | 'inMax', v: number | undefined) {
+  if (v == null || !Number.isFinite(Number(v))) return
+  patchLiquidFromPanel(which === 'inMin' ? { inMin: Number(v) } : { inMax: Number(v) })
+}
+function setLiquidColorFromPanel(v: string | null) {
+  if (!v) return
+  patchLiquidFromPanel({ color: v })
+}
+
 /** 属性面板直接删除已有液位（与液位配置窗口里的「删除液位」一致，会还原添加前的罐壁透明度） */
 async function removeLiquidFromPanel() {
   const node = liquidNode.value
@@ -76,6 +116,61 @@ async function removeLiquidFromPanel() {
   }
   project.removeLiquidLevel(node.id)
   ElMessage.success('已删除液位层')
+}
+
+/**
+ * 属性面板直接改当前对象的流动配置（变量 / 基准速度 / 样式 / 颜色）。
+ * 以对象上现有的流动连接为底，只替换改动的字段，其余参数（量程、正负方向、间隔、透明度等）保持不变，
+ * 与「流动配置」对话框点「确定」后写入的是同一份数据。
+ */
+function patchFlowFromPanel(partial: {
+  tagId?: string
+  speed?: number
+  style?: 'skin' | 'ribbon' | 'chevron' | 'arrow' | 'stripe'
+  color?: string
+}) {
+  const o = obj.value
+  const l = flowLink.value
+  if (!o || !l) return
+  const tagId = partial.tagId ?? l.tagId
+  if (!tagId) return
+  project.setObject3dFlow([o.id], {
+    tagId,
+    inMin: l.inMin,
+    inMax: l.inMax,
+    outMin: l.outMin,
+    outMax: l.outMax,
+    speed: partial.speed ?? l.speed,
+    stripe: l.stripe,
+    color: partial.color ?? l.color,
+    duty: l.duty,
+    axis: l.axis,
+    style: partial.style ?? l.style,
+    width: l.width,
+    thick: l.thick,
+    size: l.size,
+    alpha: l.alpha,
+    glow: l.glow,
+  })
+}
+
+function setFlowTagFromPanel(v: unknown) {
+  const tagId = String(v ?? '')
+  if (!tagId) return
+  patchFlowFromPanel({ tagId })
+}
+function setFlowSpeedFromPanel(v: number | undefined) {
+  if (v == null || !Number.isFinite(Number(v))) return
+  patchFlowFromPanel({ speed: Number(v) })
+}
+function setFlowStyleFromPanel(v: unknown) {
+  const style =
+    v === 'ribbon' || v === 'chevron' || v === 'arrow' || v === 'stripe' ? v : 'skin'
+  patchFlowFromPanel({ style })
+}
+function setFlowColorFromPanel(v: string | null) {
+  if (!v) return
+  patchFlowFromPanel({ color: v })
 }
 
 /** 属性面板直接删除流动效果（与流动配置窗口里的「删除流动效果」一致） */
@@ -109,9 +204,10 @@ const FLOW_STYLE_LABELS: Record<string, string> = {
   arrow: '锥形箭头',
   stripe: '条纹',
 }
-const flowStyleLabel = computed(
-  () => FLOW_STYLE_LABELS[flowLink.value?.style ?? 'skin'] ?? '贴皮箭头',
-)
+const flowStyleValue = computed(() => {
+  const st = flowLink.value?.style
+  return st && st in FLOW_STYLE_LABELS ? st : 'skin'
+})
 
 const sizeMeters = computed(() =>
   obj.value ? sizeMetersFromObject3d(obj.value) : ([0, 0, 0] as [number, number, number]),
@@ -287,14 +383,14 @@ function openModelEditor() {
 
 const liquidHelp = computed(() => {
   const base =
-    '给罐体加一层液体，变量驱动液位（0%~100%）。变量、量程、颜色、生成方式、内缩、罐壁透明度都在对话框里配。'
+    '给罐体加一层液体，变量驱动液位（0%~100%）。变量、量程、生成方式、液体色可在下方直接改，也可在对话框里配；内缩、罐壁透明度在对话框里配。'
   if (!liquid.value) return base
   return `${base}液位层已锁定变换：位置与高度由连接 / 液面裁剪接管。`
 })
 
 const flowHelp = computed(() => {
   const batch = multiCount.value > 1 ? `对 ${multiCount.value} 个选中对象批量生效。` : ''
-  return `管道流动：贴管壁滚动的箭头，速度由变量驱动（不依赖模型 UV）。变量、速度、样式、箭头长度、间隔、颜色都在对话框里配。${batch}运行时按变量速度滚动；变量为 0 或测点坏 → 停流并隐藏箭头。`
+  return `管道流动：贴管壁滚动的箭头，速度由变量驱动（不依赖模型 UV）。变量、基准速度、样式、颜色可在下方直接改，也可在对话框里配；箭头长度、间隔等在对话框里配。${batch}运行时按变量速度滚动；变量为 0 或测点坏 → 停流并隐藏箭头。`
 })
 
 const panelSummary = computed(() => {
@@ -520,22 +616,65 @@ const panelSummary = computed(() => {
             {{ liquid ? '液位配置…' : '添加液位层…' }}
           </el-button>
         </div>
-        <div v-if="liquid" class="summary-list">
+        <div v-if="liquid" class="summary-list summary-edit">
           <div class="summary-item">
             <span>变量</span>
-            <span>{{ liquid.tagId || '未选择' }}</span>
+            <el-select
+              size="small"
+              filterable
+              placeholder="选择变量"
+              popper-class="scada-select-dropdown"
+              :model-value="liquid.tagId || ''"
+              @update:model-value="setLiquidTagFromPanel"
+            >
+              <el-option
+                v-for="item in tags.list"
+                :key="item.meta.tagId"
+                :label="formatTagOptionLabel(item.meta)"
+                :value="item.meta.tagId"
+              />
+            </el-select>
           </div>
           <div class="summary-item">
             <span>量程</span>
-            <span>{{ liquid.inMin }} ~ {{ liquid.inMax }}</span>
+            <div class="summary-range">
+              <el-input-number
+                size="small"
+                controls-position="right"
+                :model-value="liquid.inMin"
+                @change="(v: number | undefined) => setLiquidRangeFromPanel('inMin', v)"
+              />
+              <span class="range-sep">~</span>
+              <el-input-number
+                size="small"
+                controls-position="right"
+                :model-value="liquid.inMax"
+                @change="(v: number | undefined) => setLiquidRangeFromPanel('inMax', v)"
+              />
+            </div>
           </div>
           <div class="summary-item">
             <span>生成方式</span>
-            <span>{{ liquid.mode === 'primitive' ? '圆柱 / 长方体图元' : '沿用罐体形状' }}</span>
+            <el-select
+              size="small"
+              popper-class="scada-select-dropdown"
+              :model-value="liquid.mode === 'primitive' ? 'primitive' : 'shape'"
+              @update:model-value="setLiquidModeFromPanel"
+            >
+              <el-option label="沿用罐体形状" value="shape" />
+              <el-option label="圆柱 / 长方体图元" value="primitive" />
+            </el-select>
           </div>
           <div class="summary-item">
             <span>液体色</span>
-            <span class="swatch"><i :style="{ background: liquid.color }" />{{ liquid.color }}</span>
+            <span class="swatch">
+              <el-color-picker
+                size="small"
+                :model-value="liquid.color"
+                @change="setLiquidColorFromPanel"
+              />
+              {{ liquid.color }}
+            </span>
           </div>
         </div>
         <div v-if="liquid" class="ops effect-delete">
@@ -565,23 +704,63 @@ const panelSummary = computed(() => {
             {{ flowLink ? '流动配置…' : '添加流动效果…' }}
           </el-button>
         </div>
-        <div v-if="flowLink" class="summary-list">
+        <div v-if="flowLink" class="summary-list summary-edit">
           <div class="summary-item">
             <span>变量</span>
-            <span>{{ flowLink.tagId || '未选择' }}</span>
+            <el-select
+              size="small"
+              filterable
+              placeholder="选择变量"
+              popper-class="scada-select-dropdown"
+              :model-value="flowLink.tagId || ''"
+              @update:model-value="setFlowTagFromPanel"
+            >
+              <el-option
+                v-for="item in tags.list"
+                :key="item.meta.tagId"
+                :label="formatTagOptionLabel(item.meta)"
+                :value="item.meta.tagId"
+              />
+            </el-select>
           </div>
           <div class="summary-item">
             <span>基准速度</span>
-            <span>{{ flowLink.speed }} m/s</span>
+            <div class="summary-speed">
+              <el-input-number
+                size="small"
+                controls-position="right"
+                :step="0.1"
+                :model-value="flowLink.speed"
+                @change="setFlowSpeedFromPanel"
+              />
+              <span class="unit">m/s</span>
+            </div>
           </div>
           <div class="summary-item">
             <span>样式</span>
-            <span>{{ flowStyleLabel }}</span>
+            <el-select
+              size="small"
+              popper-class="scada-select-dropdown"
+              :model-value="flowStyleValue"
+              @update:model-value="setFlowStyleFromPanel"
+            >
+              <el-option
+                v-for="(label, key) in FLOW_STYLE_LABELS"
+                :key="key"
+                :label="label"
+                :value="key"
+              />
+            </el-select>
           </div>
           <div class="summary-item">
             <span>颜色</span>
             <span class="swatch">
-              <i :style="{ background: flowLink.color || '#67e8f9' }" />{{ flowLink.color || '默认青' }}
+              <el-color-picker
+                size="small"
+                :model-value="flowLink.color || '#67e8f9'"
+                @change="setFlowColorFromPanel"
+              />
+              {{ flowLink.color || '默认青' }}
             </span>
           </div>
         </div>
@@ -1134,6 +1313,44 @@ label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.summary-edit .summary-item > span:first-child {
+  flex: 0 0 auto;
+  margin-right: 8px;
+  color: var(--scada-muted);
+}
+
+.summary-edit .summary-item > :deep(.el-select) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.summary-range,
+.summary-speed {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.summary-range :deep(.el-input-number),
+.summary-speed :deep(.el-input-number) {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+}
+
+.summary-speed :deep(.el-input-number) {
+  flex: 0 1 110px;
+}
+
+.summary-range .range-sep,
+.summary-speed .unit {
+  color: var(--scada-muted);
+  flex: 0 0 auto;
 }
 
 .summary-item .swatch i {
