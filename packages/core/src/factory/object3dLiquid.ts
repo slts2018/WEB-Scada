@@ -43,6 +43,11 @@ export interface LiquidLevelOptions {
   shape?: LiquidLevelShape | 'auto'
   /** 相对罐体内壁的内缩比例 0~0.25 */
   inset?: number
+  /**
+   * 形状模式：参与液位的模型零件名。空 / 缺省 = 整模。
+   * 不要按名称自动排除支腿；由用户在预览里点选。
+   */
+  partNames?: string[]
 }
 
 export interface LiquidLevelGeometry {
@@ -196,6 +201,9 @@ export function syncLiquidLevelNode(
       : node.liquid
         ? undefined
         : snapshotTankShellOpacity(tank)
+  const partNames = Array.isArray(opts.partNames)
+    ? opts.partNames.map((n) => String(n || '').trim()).filter(Boolean)
+    : []
   const liquid: Object3DLiquidLevel = {
     tankId: tank.id,
     mode,
@@ -206,6 +214,7 @@ export function syncLiquidLevelNode(
     opacity,
     shape: geo.shape,
     inset,
+    ...(partNames.length ? { partNames } : {}),
     ...(shellOpacityBefore != null ? { shellOpacityBefore } : {}),
   }
   /** 形状模式：复制罐体几何（含模型），液面由世界水平裁剪面切出来 → 任意罐形自动贴合 */
@@ -278,5 +287,6 @@ export function resolveLiquidLevelOptions(node: Object3DNode): LiquidLevelOption
     opacity: node.liquid.opacity,
     shape: node.liquid.shape,
     inset: node.liquid.inset,
+    partNames: Array.isArray(node.liquid.partNames) ? [...node.liquid.partNames] : [],
   }
 }

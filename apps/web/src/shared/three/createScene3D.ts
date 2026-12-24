@@ -66,6 +66,7 @@ import {
 import { isAdditivePointer, installPointerModifierTracker } from '@/shared/designer/designerHotkeys'
 import { closestEulerDegrees, roundDeg } from '@/shared/three/eulerDegrees'
 import { fitCameraToBox, unionObjectBoxes } from '@/shared/three/modelFit'
+import { assignLiquidPartIds } from '@/shared/three/liquidPartIds'
 import { classifyRuntimeTap } from '@/shared/three/runtimeTapGate'
 import { disposeLoadedModelGraph, loadModelObject } from '@/shared/three/modelLoader'
 import { applyScenePresentation } from '@/shared/three/scenePresentation'
@@ -2329,9 +2330,35 @@ export function createScene3D(
       return
     } else {
       obj.visible = visible
-      // 父级刚改过变换时矩阵可能还没刷新，先保证世界矩阵是最新的再算世界包围盒
-      obj.updateWorldMatrix(true, false)
-      const box = new Box3().setFromObject(obj)
+      // 父级刚改过变换时矩阵可能还没刷新；算零件包围盒需要子节点世界矩阵
+      obj.updateWorldMatrix(true, true)
+      const partIds = assignLiquidPartIds(obj)
+      const selected =
+        Array.isArray(liquid.partNames) && liquid.partNames.length > 0
+          ? new Set(liquid.partNames)
+          : null
+      const box = new Box3()
+      let matched = 0
+      for (const [mesh, id] of partIds) {
+        const use = !selected || selected.has(id)
+        mesh.visible = use
+        if (!use) continue
+        matched += 1
+        const geo = mesh.geometry
+        if (!geo) continue
+        if (!geo.boundingBox) geo.computeBoundingBox()
+        const gb = geo.boundingBox
+        if (!gb || gb.isEmpty()) continue
+        const b = gb.clone()
+        b.applyMatrix4(mesh.matrixWorld)
+        box.union(b)
+      }
+      // 勾选名对不上（模型改过）时退回整模，避免液体消失
+      if (selected && (matched === 0 || box.isEmpty())) {
+        for (const [mesh] of partIds) mesh.visible = true
+        box.makeEmpty()
+        box.setFromObject(obj)
+      }
       if (box.isEmpty()) return
       const planeY = box.min.y + (box.max.y - box.min.y) * level
       let plane = obj.userData[LIQUID_PLANE_KEY] as Plane | undefined
@@ -2342,9 +2369,9 @@ export function createScene3D(
       // 保留 y <= 液面（法线朝下 → -y + planeY >= 0）
       plane.set(LIQUID_DOWN, planeY)
       const firstSetup = obj.userData[LIQUID_MAT_KEY] !== true
-      obj.traverse((child) => {
-        const mesh = child as Mesh
-        if (!mesh.isMesh) return
+      for (const [mesh, id] of partIds) {
+        if (selected && !selected.has(id)) continue
+        if (!mesh.visible) continue
         // 裁剪后的几何与实际体积不符，投影会露馅 → 液体不投影
         mesh.castShadow = false
         mesh.receiveShadow = true
@@ -2361,7 +2388,7 @@ export function createScene3D(
           std.depthWrite = true
           if (firstSetup) std.needsUpdate = true
         }
-      })
+      }
       obj.userData[LIQUID_MAT_KEY] = true
     }
 

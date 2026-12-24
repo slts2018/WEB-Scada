@@ -1865,12 +1865,15 @@ export const useProjectStore = defineStore('project', () => {
     if (!tank) return null
     const merged: LiquidLevelOptions = {
       tagId: node.liquid.tagId,
+      mode: node.liquid.mode === 'primitive' ? 'primitive' : 'shape',
       inMin: node.liquid.inMin,
       inMax: node.liquid.inMax,
       color: node.liquid.color,
       opacity: node.liquid.opacity,
       shape: node.liquid.shape,
       inset: node.liquid.inset,
+      // 属性面板摘要编辑也要带上已勾选零件，避免被清空
+      partNames: Array.isArray(node.liquid.partNames) ? [...node.liquid.partNames] : [],
       ...opts,
     }
     if (!merged.tagId) return null
