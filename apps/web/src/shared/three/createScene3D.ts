@@ -2354,10 +2354,19 @@ export function createScene3D(
         box.union(b)
       }
       // 勾选名对不上（模型改过）时退回整模，避免液体消失
+      let partFilter: Set<string> | null = selected
       if (selected && (matched === 0 || box.isEmpty())) {
         for (const [mesh] of partIds) mesh.visible = true
         box.makeEmpty()
-        box.setFromObject(obj)
+        for (const [mesh] of partIds) {
+          const geo = mesh.geometry
+          if (!geo) continue
+          if (!geo.boundingBox) geo.computeBoundingBox()
+          const gb = geo.boundingBox
+          if (!gb || gb.isEmpty()) continue
+          box.union(gb.clone().applyMatrix4(mesh.matrixWorld))
+        }
+        partFilter = null
       }
       if (box.isEmpty()) return
       const planeY = box.min.y + (box.max.y - box.min.y) * level
@@ -2370,7 +2379,7 @@ export function createScene3D(
       plane.set(LIQUID_DOWN, planeY)
       const firstSetup = obj.userData[LIQUID_MAT_KEY] !== true
       for (const [mesh, id] of partIds) {
-        if (selected && !selected.has(id)) continue
+        if (partFilter && !partFilter.has(id)) continue
         if (!mesh.visible) continue
         // 裁剪后的几何与实际体积不符，投影会露馅 → 液体不投影
         mesh.castShadow = false

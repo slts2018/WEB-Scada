@@ -259,7 +259,7 @@ function setShellOpacity(v: number | undefined) {
   <el-dialog
     v-model="visible"
     :title="isLiquidNode ? '液位配置' : '添加液位层'"
-    width="920px"
+    width="1080px"
     align-center
     destroy-on-close
     append-to-body
@@ -456,12 +456,12 @@ function setShellOpacity(v: number | undefined) {
   display: flex;
   gap: 16px;
   align-items: stretch;
-  min-height: 420px;
+  min-height: 520px;
 }
 
 .part-picker-col {
-  width: 320px;
-  flex: 0 0 320px;
+  width: 440px;
+  flex: 0 0 440px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -470,7 +470,7 @@ function setShellOpacity(v: number | undefined) {
 
 .part-picker-canvas {
   flex: 1 1 auto;
-  min-height: 340px;
+  min-height: 480px;
   border: 1px solid var(--el-border-color);
   border-radius: 8px;
   overflow: hidden;

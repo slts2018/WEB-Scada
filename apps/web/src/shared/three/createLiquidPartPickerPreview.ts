@@ -15,6 +15,7 @@ import {
   PerspectiveCamera,
   Raycaster,
   Scene,
+  Sphere,
   SRGBColorSpace,
   Vector2,
   Vector3,
@@ -38,9 +39,7 @@ export interface LiquidPartPickerPreview {
 }
 
 export interface LiquidPartPickerOptions {
-  /** 选中集合变化（点选切换后） */
   onSelectionChange?: (names: string[]) => void
-  /** 选中高亮色，默认跟液位蓝 */
   selectedColor?: string
 }
 
@@ -51,9 +50,23 @@ function disposeTree(root: Object3D) {
   disposeLoadedModelGraph(root)
 }
 
-function centerObject(root: Object3D) {
+/** 只用有几何的 mesh 算包围盒，避免空节点/辅助体把框撑得过大 */
+function boundsFromMeshes(root: Object3D): Box3 {
+  const box = new Box3()
   root.updateMatrixWorld(true)
-  const box = new Box3().setFromObject(root)
+  root.traverse((obj) => {
+    const mesh = obj as Mesh
+    if (!mesh.isMesh || !mesh.geometry) return
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+    const gb = mesh.geometry.boundingBox
+    if (!gb || gb.isEmpty()) return
+    box.union(gb.clone().applyMatrix4(mesh.matrixWorld))
+  })
+  return box
+}
+
+function centerObject(root: Object3D) {
+  const box = boundsFromMeshes(root)
   if (box.isEmpty()) return
   const center = new Vector3()
   box.getCenter(center)
@@ -63,26 +76,37 @@ function centerObject(root: Object3D) {
 
 function applyPivotPose(pivot: Object3D, node: Object3DNode) {
   const [rx, ry, rz] = node.transform.rotation
+  // 预览只看零件形状，不用场景里的位移；缩放保留以便和场景比例一致
   const [sx, sy, sz] = node.transform.scale
   pivot.rotation.set(MathUtils.degToRad(rx), MathUtils.degToRad(ry), MathUtils.degToRad(rz))
   pivot.scale.set(Math.max(1e-4, sx), Math.max(1e-4, sy), Math.max(1e-4, sz))
   pivot.position.set(0, 0, 0)
 }
 
+/**
+ * 按包围球 + FOV 把模型装进画布（旧实现 dist=maxDim*2.4 再斜放，
+ * 实际视距约 1.5 倍，模型只占视口约 1/3）。
+ */
 function fitCamera(camera: PerspectiveCamera, controls: OrbitControls, pivot: Object3D) {
-  pivot.updateMatrixWorld(true)
-  const box = new Box3().setFromObject(pivot)
+  const box = boundsFromMeshes(pivot)
   if (box.isEmpty()) return
-  const size = new Vector3()
-  box.getSize(size)
-  const maxDim = Math.max(size.x, size.y, size.z, 0.5)
-  const dist = maxDim * 2.4
+  const sphere = new Sphere()
+  box.getBoundingSphere(sphere)
+  if (!Number.isFinite(sphere.radius) || sphere.radius < 1e-6) return
+  const vFov = (camera.fov * Math.PI) / 180
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.2, camera.aspect))
+  const distV = sphere.radius / Math.sin(vFov / 2)
+  const distH = sphere.radius / Math.sin(hFov / 2)
+  const dist = Math.max(distV, distH) * 1.12
   camera.near = Math.max(0.01, dist / 100)
-  camera.far = dist * 40
-  camera.position.set(dist * 0.9, dist * 0.7, dist)
-  camera.lookAt(0, 0, 0)
+  camera.far = Math.max(dist * 40, sphere.radius * 100)
+  const dir = new Vector3(0.85, 0.55, 1).normalize()
+  camera.position.copy(dir.multiplyScalar(dist).add(sphere.center))
+  camera.lookAt(sphere.center)
   camera.updateProjectionMatrix()
-  controls.target.set(0, 0, 0)
+  controls.target.copy(sphere.center)
+  controls.minDistance = Math.max(0.05, sphere.radius * 0.4)
+  controls.maxDistance = Math.max(dist * 8, sphere.radius * 20)
   controls.update()
 }
 
@@ -114,7 +138,7 @@ export function createLiquidPartPickerPreview(
   const scene = new Scene()
   scene.background = new Color(0x0b1220)
 
-  const camera = new PerspectiveCamera(45, 1, 0.05, 500)
+  const camera = new PerspectiveCamera(40, 1, 0.05, 500)
   camera.position.set(2.2, 1.6, 2.6)
 
   const renderer = new WebGLRenderer({ antialias: true, alpha: false })
@@ -131,9 +155,9 @@ export function createLiquidPartPickerPreview(
   controls.dampingFactor = 0.08
   controls.target.set(0, 0, 0)
 
-  scene.add(new AmbientLight(0xffffff, 0.85))
-  scene.add(new HemisphereLight(0xffffff, 0x445566, 0.55))
-  const key = new DirectionalLight(0xffffff, 1.25)
+  scene.add(new AmbientLight(0xffffff, 0.9))
+  scene.add(new HemisphereLight(0xffffff, 0x445566, 0.6))
+  const key = new DirectionalLight(0xffffff, 1.3)
   key.position.set(4, 8, 5)
   scene.add(key)
   const fill = new DirectionalLight(0x88aaff, 0.55)
@@ -150,21 +174,14 @@ export function createLiquidPartPickerPreview(
   let disposed = false
   let raf = 0
   let loadedKey = ''
+  let lastFitW = 0
+  let lastFitH = 0
 
   const raycaster = new Raycaster()
   const pointer = new Vector2()
   let downX = 0
   let downY = 0
   let moved = false
-
-  const resize = () => {
-    if (disposed) return
-    const w = Math.max(1, container.clientWidth)
-    const h = Math.max(1, container.clientHeight)
-    camera.aspect = w / h
-    camera.updateProjectionMatrix()
-    renderer.setSize(w, h, false)
-  }
 
   const paintSelection = () => {
     if (!meshRoot) return
@@ -203,12 +220,32 @@ export function createLiquidPartPickerPreview(
           std.color = new Color(DIM)
           std.emissive = new Color(0x000000)
           std.emissiveIntensity = 0
-          std.opacity = 0.35
+          std.opacity = 0.28
           std.transparent = true
         }
         std.depthWrite = std.opacity >= 1
         std.needsUpdate = true
       })
+    }
+  }
+
+  const doFit = () => {
+    if (!meshRoot || disposed) return
+    fitCamera(camera, controls, pivot)
+    lastFitW = container.clientWidth
+    lastFitH = container.clientHeight
+  }
+
+  const resize = () => {
+    if (disposed) return
+    const w = Math.max(1, container.clientWidth)
+    const h = Math.max(1, container.clientHeight)
+    camera.aspect = w / h
+    camera.updateProjectionMatrix()
+    renderer.setSize(w, h, false)
+    // 对话框刚打开时常见：先 0/1px 再变大；变大后必须重新适配
+    if (meshRoot && (Math.abs(w - lastFitW) > 8 || Math.abs(h - lastFitH) > 8 || lastFitW < 32)) {
+      doFit()
     }
   }
 
@@ -279,6 +316,8 @@ export function createLiquidPartPickerPreview(
     if (meshRoot && loadedKey === nextKey) {
       applyPivotPose(pivot, node)
       paintSelection()
+      resize()
+      doFit()
       return
     }
 
@@ -319,7 +358,12 @@ export function createLiquidPartPickerPreview(
     applyPivotPose(pivot, node)
     paintSelection()
     resize()
-    fitCamera(camera, controls, pivot)
+    doFit()
+    // 对话框动画后再适配一次，避免首帧尺寸偏小
+    requestAnimationFrame(() => {
+      resize()
+      doFit()
+    })
   }
 
   resize()
