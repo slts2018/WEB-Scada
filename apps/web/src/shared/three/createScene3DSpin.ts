@@ -5,6 +5,7 @@
  */
 import {
   MathUtils,
+  Matrix4,
   Mesh,
   Quaternion,
   Vector3,
@@ -23,13 +24,24 @@ export type SpinHandle = {
   angle: number
   partNames: string[]
   partKey: string
-  partBases: Map<string, { mesh: Mesh; baseQuat: Quaternion }> | null
+  partBases: Map<string, PartBase> | null
 }
 
 const AXIS_X = new Vector3(1, 0, 0)
 const AXIS_Y = new Vector3(0, 1, 0)
 const AXIS_Z = new Vector3(0, 0, 1)
 const _q = new Quaternion()
+const _m = new Matrix4()
+
+type PartBase = {
+  mesh: Mesh
+  baseQuat: Quaternion
+  basePos: Vector3
+  /** 零件几何中心（父节点坐标系，取基准姿态时） */
+  center: Vector3
+  /** 旋转轴方向（父节点坐标系），= 模型根节点的局部轴换算到父节点 */
+  axisParent: Vector3
+}
 
 function axisVec(axis: 'x' | 'y' | 'z'): Vector3 {
   return axis === 'x' ? AXIS_X : axis === 'z' ? AXIS_Z : AXIS_Y
@@ -93,11 +105,36 @@ function ensurePartBases(obj: Object3D, handle: SpinHandle) {
   if (handle.partBases) return
   const root = spinTargetRoot(obj)
   const ids = assignLiquidPartIds(root)
-  const map = new Map<string, { mesh: Mesh; baseQuat: Quaternion }>()
+  const map = new Map<string, PartBase>()
   const wanted = new Set(handle.partNames)
+  root.updateMatrixWorld(true)
   for (const [mesh, name] of ids) {
     if (!wanted.has(name)) continue
-    map.set(name, { mesh, baseQuat: mesh.quaternion.clone() })
+    // 轴：模型根节点局部轴 → 该零件父节点坐标系（零件自身节点可能被 CAD 旋转过，不能直接用零件局部轴）
+    const axisParent = axisVec(handle.axis).clone()
+    const parent = mesh.parent
+    if (parent) {
+      _m.copy(parent.matrixWorld).invert().multiply(root.matrixWorld)
+      axisParent.transformDirection(_m)
+    }
+    if (axisParent.lengthSq() < 1e-12) axisParent.copy(axisVec(handle.axis))
+    axisParent.normalize()
+    // 中心：零件几何包围盒中心，换算到父节点坐标系；绕过该点且平行于模型轴的直线自转
+    const center = new Vector3()
+    const geo = mesh.geometry
+    if (geo) {
+      if (!geo.boundingBox) geo.computeBoundingBox()
+      if (geo.boundingBox && !geo.boundingBox.isEmpty()) geo.boundingBox.getCenter(center)
+    }
+    mesh.localToWorld(center)
+    if (parent) parent.worldToLocal(center)
+    map.set(name, {
+      mesh,
+      baseQuat: mesh.quaternion.clone(),
+      basePos: mesh.position.clone(),
+      center,
+      axisParent,
+    })
   }
   handle.partBases = map
 }
@@ -110,9 +147,15 @@ export function applySpinPose(obj: Object3D, handle: SpinHandle) {
     }
     ensurePartBases(obj, handle)
     if (!handle.partBases || handle.partBases.size === 0) return
-    _q.setFromAxisAngle(axisVec(handle.axis), handle.angle)
     for (const entry of handle.partBases.values()) {
-      entry.mesh.quaternion.copy(entry.baseQuat).multiply(_q)
+      _q.setFromAxisAngle(entry.axisParent, handle.angle)
+      // 在父节点坐标系里绕「过零件中心、平行于模型轴」的直线旋转
+      entry.mesh.quaternion.copy(_q).multiply(entry.baseQuat)
+      entry.mesh.position
+        .copy(entry.basePos)
+        .sub(entry.center)
+        .applyQuaternion(_q)
+        .add(entry.center)
     }
     return
   }
@@ -153,6 +196,7 @@ export function clearSpinPose(obj: Object3D, handle: SpinHandle) {
     if (!handle.partBases) return
     for (const entry of handle.partBases.values()) {
       entry.mesh.quaternion.copy(entry.baseQuat)
+      entry.mesh.position.copy(entry.basePos)
     }
     return
   }
