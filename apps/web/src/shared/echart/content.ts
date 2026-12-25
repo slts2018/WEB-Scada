@@ -1,6 +1,7 @@
 /** 图表内容项。没选变量时用 value / x 画；选了变量后运行时换成当前值。 */
 import { chartWidgetTitle } from '@/shared/runtime/chartWidgetTitle'
 import { applySharedBarGeometry } from './options'
+import { curveGapBreakMs } from '@/shared/runtime/trendSeries'
 export interface EchartItem {
   label: string
   series?: string
@@ -22,6 +23,8 @@ export interface EchartBound {
   lineTimes?: number[]
   /** 每条曲线自己的采样时间，和 lines 对齐；有则按时间轴定位每个点。 */
   lineTimeSeries?: Array<number[] | null>
+  /** 每条曲线变量的扫描周期（ms），和 items 对齐；断线阈值 = 扫描周期 × 2，空则按 50ms。 */
+  lineScanPeriods?: Array<number | null>
   /** 绑定折线/面积的横轴窗口。有绑定变量时必须走时间轴，不能再落到周一到周日的示例轴。 */
   timeRange?: { min: number; max: number }
   /** 图例点掉的项（tagId 或标签名），只影响显示，不写回运行端工程。 */
@@ -457,16 +460,17 @@ function timeAxisLabel(ms: number, spanMs: number): string {
   return hms
 }
 
-/** 与 trendSeries.CURVE_GAP_BREAK_MS 对齐：配对后若两点间隔超过 1s 再插 null，避免缓冲漏断时画出穿窗斜线。 */
-const PAIRED_GAP_BREAK_MS = 1000
-
-function breakPairedTimeGaps(points: Array<[number, number | null]>): Array<[number, number | null]> {
+/** 与 trendSeries.curveGapBreakMs 对齐：配对后若两点间隔超过该曲线扫描周期的 2 倍再插 null，避免缓冲漏断时画出穿窗斜线。 */
+function breakPairedTimeGaps(
+  points: Array<[number, number | null]>,
+  gapBreakMs: number,
+): Array<[number, number | null]> {
   if (points.length < 2) return points
   const out: Array<[number, number | null]> = [points[0]]
   for (let i = 1; i < points.length; i += 1) {
     const prev = out[out.length - 1]
     const curr = points[i]
-    if (prev && curr && prev[1] != null && curr[1] != null && curr[0] - prev[0] > PAIRED_GAP_BREAK_MS) {
+    if (prev && curr && prev[1] != null && curr[1] != null && curr[0] - prev[0] > gapBreakMs) {
       out.push([prev[0] + 1, null])
     }
     out.push(curr)
@@ -477,20 +481,21 @@ function breakPairedTimeGaps(points: Array<[number, number | null]>): Array<[num
 function pairTimeData(
   values: Array<number | null>,
   times: number[],
+  gapBreakMs: number,
 ): Array<[number, number | null]> {
   const out: Array<[number, number | null]> = []
   if (times.length === values.length) {
     for (let i = 0; i < values.length; i += 1) out.push([times[i] ?? 0, values[i] ?? null])
-    return breakPairedTimeGaps(out)
+    return breakPairedTimeGaps(out, gapBreakMs)
   }
   if (values.length > times.length) {
     const offset = values.length - times.length
     for (let i = 0; i < times.length; i += 1) out.push([times[i] ?? 0, values[i + offset] ?? null])
-    return breakPairedTimeGaps(out)
+    return breakPairedTimeGaps(out, gapBreakMs)
   }
   const offset = times.length - values.length
   for (let i = 0; i < values.length; i += 1) out.push([times[i + offset] ?? 0, values[i] ?? null])
-  return breakPairedTimeGaps(out)
+  return breakPairedTimeGaps(out, gapBreakMs)
 }
 
 function setTimeXAxis(option: Record<string, unknown>, min: number, max: number) {
@@ -640,7 +645,7 @@ function applyBoundCurves(
     const prevItem = template.itemStyle && typeof template.itemStyle === 'object' ? template.itemStyle : {}
     const data =
       useTime && times && times.length >= 1
-        ? pairTimeData(values, times)
+        ? pairTimeData(values, times, curveGapBreakMs(bound.lineScanPeriods?.[index]))
         : values.length >= categoryLen
           ? values
           : [...Array<number | null>(categoryLen - values.length).fill(null), ...values]

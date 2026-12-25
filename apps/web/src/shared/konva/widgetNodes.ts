@@ -2555,10 +2555,28 @@ function echartPaintBound(widget: Widget2D): EchartBound | null {
     return samples
   })
   const timeRange = echartPaintTimeRange(widget, bound, lineTimes, lineTimeSeries)
+  // 每条曲线按自己变量的扫描周期断线（画图前配对时用）；拿不到变量库时按空处理 → 50ms。
+  let lineScanPeriods: Array<number | null> = bound.items.map(() => null)
+  try {
+    const tags = useTagStore()
+    lineScanPeriods = bound.items.map((item) => {
+      const ms = item.tagId ? tags.metas.find((meta) => meta.tagId === item.tagId)?.scanPeriodMs : null
+      return ms == null ? null : Number(ms)
+    })
+  } catch {
+    /* 标签仓库未就绪：按扫描周期为空处理 */
+  }
   if (!lines.some((line) => line && line.length)) {
     return timeRange ? { ...withHidden, timeRange } : withHidden
   }
-  return { ...withHidden, lines, ...(lineTimes ? { lineTimes } : {}), lineTimeSeries, ...(timeRange ? { timeRange } : {}) }
+  return {
+    ...withHidden,
+    lines,
+    ...(lineTimes ? { lineTimes } : {}),
+    lineTimeSeries,
+    lineScanPeriods,
+    ...(timeRange ? { timeRange } : {}),
+  }
 }
 
 function echartPaintTimeRange(

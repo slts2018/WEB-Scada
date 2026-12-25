@@ -14,6 +14,8 @@ import {
 } from '../packages/core/src/factory/widget.ts'
 import {
   clearCurveSamples,
+  curveGapBreakMs,
+  prependCurveHistory,
   clearLiveSeries,
   curveSamples,
   curveTimes,
@@ -131,13 +133,14 @@ test('trendSeries：maxPoints 非法时兜底 40，且不小于 5', () => {
 })
 
 test('trendSeries：采样同时记时间戳（趋势图用时间轴画，不按点数均分）', () => {
-  pushCurveSample('w9', 'demo.level', 1, 5, 1000)
-  pushCurveSample('w9', 'demo.level', 2, 5, 2000)
-  pushCurveSample('w9', 'demo.level', 3, 5, 3000)
+  // 点间隔 1000ms：给扫描周期 1000ms（阈值 2000ms），这里只验证时间戳记录
+  pushCurveSample('w9', 'demo.level', 1, 5, 1000, 1000)
+  pushCurveSample('w9', 'demo.level', 2, 5, 2000, 1000)
+  pushCurveSample('w9', 'demo.level', 3, 5, 3000, 1000)
   assert.deepEqual(curveSamples('w9', 'demo.level'), [1, 2, 3])
   assert.deepEqual(curveTimes('w9', 'demo.level'), [1000, 2000, 3000])
 
-  for (let i = 1; i <= 6; i++) pushLiveSeries('w9', i, 5, 5000 + i * 1000)
+  for (let i = 1; i <= 6; i++) pushLiveSeries('w9', i, 5, 5000 + i * 1000, 1000)
   assert.deepEqual(liveSeriesOf('w9'), [2, 3, 4, 5, 6], '超上限后值与时间戳一起截断')
   assert.deepEqual(liveTrendTimes('w9'), [7000, 8000, 9000, 10000, 11000])
   clearLiveSeries('w9')
@@ -145,8 +148,8 @@ test('trendSeries：采样同时记时间戳（趋势图用时间轴画，不按
 })
 
 test('retainCurveTimeWindow：快变量和慢变量裁到同一段时间，左边不会先被裁掉', () => {
-  for (let i = 0; i < 6; i++) pushCurveSample('win', 'slow', i, 5000, i * 10000)
-  for (let i = 0; i <= 50; i++) pushCurveSample('win', 'fast', i, 5000, i * 1000)
+  for (let i = 0; i < 6; i++) pushCurveSample('win', 'slow', i, 5000, i * 10000, 10000)
+  for (let i = 0; i <= 50; i++) pushCurveSample('win', 'fast', i, 5000, i * 1000, 1000)
   // 下限是 5 个点：慢变量 6 个点里最近 5 个从 10s 到 50s
   retainCurveTimeWindow('win', ['slow', 'fast'], 5)
   const slowT = curveTimes('win', 'slow')
@@ -160,10 +163,73 @@ test('retainCurveTimeWindow：快变量和慢变量裁到同一段时间，左�
 })
 
 test('trendSeries：某个 tick 没有可用值 → 进 null（时间轴仍对齐，线上留缺口）', () => {
-  pushCurveSample('w10', 'demo.level', 1, 5, 1000)
-  pushCurveSample('w10', 'demo.level', null, 5, 2000)
-  pushCurveSample('w10', 'demo.level', 3, 5, 3000)
+  pushCurveSample('w10', 'demo.level', 1, 5, 1000, 1000)
+  pushCurveSample('w10', 'demo.level', null, 5, 2000, 1000)
+  pushCurveSample('w10', 'demo.level', 3, 5, 3000, 1000)
   assert.deepEqual(curveSamples('w10', 'demo.level'), [1, null, 3])
   assert.deepEqual(curveTimes('w10', 'demo.level'), [1000, 2000, 3000], '时间戳照样对齐')
   clearCurveSamples('w10', 'demo.level')
+})
+
+test('断线阈值 = 该曲线扫描周期 × 2；扫描周期为空按 50ms', () => {
+  assert.equal(curveGapBreakMs(50), 100)
+  assert.equal(curveGapBreakMs(1000), 2000)
+  assert.equal(curveGapBreakMs(null), 100)
+  assert.equal(curveGapBreakMs(undefined), 100)
+  assert.equal(curveGapBreakMs(0), 100)
+})
+
+test('写入缓冲：扫描周期 1000ms 的曲线，间隔 1001~1014ms 不断开，超过 2000ms 才断开', () => {
+  const base = 1_000_000
+  pushCurveSample('gap1s', 'tank03', 1, 100, base, 1000)
+  pushCurveSample('gap1s', 'tank03', 2, 100, base + 1001, 1000)
+  pushCurveSample('gap1s', 'tank03', 3, 100, base + 1001 + 1014, 1000)
+  pushCurveSample('gap1s', 'tank03', 4, 100, base + 1001 + 1014 + 2000, 1000)
+  assert.deepEqual(curveSamples('gap1s', 'tank03'), [1, 2, 3, 4], '2000ms 整不算超过')
+  pushCurveSample('gap1s', 'tank03', 5, 100, base + 1001 + 1014 + 2000 + 2001, 1000)
+  assert.deepEqual(curveSamples('gap1s', 'tank03'), [1, 2, 3, 4, null, 5], '超过 2000ms 断开')
+  clearCurveSamples('gap1s', 'tank03')
+})
+
+test('写入缓冲：扫描周期 50ms 的曲线，间隔超过 100ms 才断开', () => {
+  const base = 2_000_000
+  pushCurveSample('gap50', 'tank01', 1, 100, base, 50)
+  pushCurveSample('gap50', 'tank01', 2, 100, base + 52, 50)
+  pushCurveSample('gap50', 'tank01', 3, 100, base + 52 + 100, 50)
+  assert.deepEqual(curveSamples('gap50', 'tank01'), [1, 2, 3])
+  pushCurveSample('gap50', 'tank01', 4, 100, base + 52 + 100 + 101, 50)
+  assert.deepEqual(curveSamples('gap50', 'tank01'), [1, 2, 3, null, 4])
+  clearCurveSamples('gap50', 'tank01')
+})
+
+test('写入缓冲：扫描周期为空按 50ms，间隔超过 100ms 断开', () => {
+  const base = 3_000_000
+  pushCurveSample('gapnull', 'empty', 1, 100, base, null)
+  pushCurveSample('gapnull', 'empty', 2, 100, base + 100, null)
+  assert.deepEqual(curveSamples('gapnull', 'empty'), [1, 2])
+  pushCurveSample('gapnull', 'empty', 3, 100, base + 100 + 150, null)
+  assert.deepEqual(curveSamples('gapnull', 'empty'), [1, 2, null, 3])
+  clearCurveSamples('gapnull', 'empty')
+})
+
+test('裁剪后补断点：按缓冲记下的扫描周期判断', () => {
+  const base = 4_000_000
+  // 1s 曲线：历史点间隔约 1007ms，不应补断点
+  const times = [base, base + 1007, base + 2014, base + 3021]
+  assert.equal(prependCurveHistory('gaptrim', 'tank04', times, [1, 2, 3, 4], 100, 1000), true)
+  assert.deepEqual(curveSamples('gaptrim', 'tank04'), [1, 2, 3, 4])
+  retainCurveTimeWindow('gaptrim', ['tank04'], 100)
+  assert.deepEqual(curveSamples('gaptrim', 'tank04'), [1, 2, 3, 4], '裁剪后仍不断开')
+  clearCurveSamples('gaptrim', 'tank04')
+
+  // 1s 曲线：中间真的缺了 3 秒，历史拼接后补断点
+  const gapTimes = [base, base + 1007, base + 4014, base + 5021]
+  assert.equal(prependCurveHistory('gaptrim2', 'tank04', gapTimes, [1, 2, 3, 4], 100, 1000), true)
+  assert.deepEqual(curveSamples('gaptrim2', 'tank04'), [1, 2, null, 3, 4])
+  clearCurveSamples('gaptrim2', 'tank04')
+
+  // 扫描周期为空：历史点间隔 150ms 也补断点
+  assert.equal(prependCurveHistory('gaptrim3', 'empty', [base, base + 50, base + 200], [1, 2, 3], 100, null), true)
+  assert.deepEqual(curveSamples('gaptrim3', 'empty'), [1, 2, null, 3])
+  clearCurveSamples('gaptrim3', 'empty')
 })

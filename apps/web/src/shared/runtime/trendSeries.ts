@@ -17,6 +17,8 @@ interface SampleBuffer {
   t: number[]
   /** 采样值（null = 该 tick 没有可用值：留缺口，但时间轴仍然对齐） */
   v: Array<number | null>
+  /** 该曲线变量的扫描周期（ms）；由入队方写入，空/缺省按运行缺省 50ms */
+  scanPeriodMs?: number | null
 }
 
 /** 单曲线（图元自带的 valueOut / prop=value 绑定）：widgetId → 缓冲 */
@@ -28,8 +30,28 @@ const curveSeries = new Map<string, SampleBuffer>()
 const MAX_KEEP = 5000
 
 
-/** 相邻两点间隔超过该值时插入 null，避免把缺口连成一条斜线（50ms 点若漏采 1s 也会画出穿窗斜线）。 */
-export const CURVE_GAP_BREAK_MS = 1000
+/** 扫描周期为空时的运行缺省（与采集调度「空则 50ms」一致）。 */
+export const CURVE_DEFAULT_SCAN_MS = 50
+
+/**
+ * 断线阈值：相邻两点间隔超过该曲线自己扫描周期的 2 倍才插入 null。
+ * 50ms → 超过 100ms 断开；1000ms → 超过 2000ms 断开（1s 扫描的 1001~1014ms 间隔不会误断）。
+ * 扫描周期为空或非法时按 50ms，即超过 100ms 断开。
+ */
+export function curveGapBreakMs(scanPeriodMs?: number | null): number {
+  const n = Number(scanPeriodMs)
+  const period = Number.isFinite(n) && n > 0 ? n : CURVE_DEFAULT_SCAN_MS
+  return period * 2
+}
+
+function gapBreakOf(buf: SampleBuffer | undefined): number {
+  return curveGapBreakMs(buf?.scanPeriodMs)
+}
+
+/** 入队方给出扫描周期时记到缓冲上（undefined = 本次没给，沿用缓冲上已记的）。 */
+function rememberScan(buf: SampleBuffer, scanPeriodMs: number | null | undefined): void {
+  if (scanPeriodMs !== undefined) buf.scanPeriodMs = scanPeriodMs
+}
 
 /** 离开页面后再回来，尾巴比这个还旧就清空重填（比断线阈值更宽，避免短暂卡顿把缓冲清掉）。 */
 export const CURVE_STALE_BUFFER_MS = 6000
@@ -43,7 +65,7 @@ function lastFiniteIndex(values: Array<number | null>, from: number): number {
 }
 
 /** 只在真实时间缺口处插入 null。时间连续的 100↔0 回绕要连成线，否则会被当成掉线。 */
-function spliceCurveBreaks(times: number[], values: Array<number | null>): void {
+function spliceCurveBreaks(times: number[], values: Array<number | null>, gapBreakMs: number): void {
   let i = 1
   while (i < values.length) {
     const prevIdx = lastFiniteIndex(values, i - 1)
@@ -52,7 +74,7 @@ function spliceCurveBreaks(times: number[], values: Array<number | null>): void 
       continue
     }
     const dt = (times[i] ?? 0) - (times[prevIdx] ?? 0)
-    if (dt > CURVE_GAP_BREAK_MS) {
+    if (dt > gapBreakMs) {
       times.splice(i, 0, (times[prevIdx] ?? 0) + 1)
       values.splice(i, 0, null)
       i += 2
@@ -73,16 +95,18 @@ function push(
   value: number | null,
   cap: number,
   at: number,
+  scanPeriodMs?: number | null,
 ): void {
   let buf = map.get(key)
   if (!buf) {
     buf = { t: [], v: [] }
     map.set(key, buf)
   }
+  rememberScan(buf, scanPeriodMs)
   const atMs = Number.isFinite(at) ? at : Date.now()
   if (buf.t.length) {
     const lastT = buf.t[buf.t.length - 1] ?? 0
-    if (atMs - lastT > CURVE_GAP_BREAK_MS) {
+    if (atMs - lastT > gapBreakOf(buf)) {
       buf.t.push(lastT + 1)
       buf.v.push(null)
     }
@@ -102,8 +126,9 @@ export function pushLiveSeries(
   value: number,
   maxPoints?: number,
   at?: number,
+  scanPeriodMs?: number | null,
 ): void {
-  push(liveSeries, widgetId, value, clampCap(maxPoints), at ?? Date.now())
+  push(liveSeries, widgetId, value, clampCap(maxPoints), at ?? Date.now(), scanPeriodMs)
 }
 
 /** 单曲线实时缓冲（没有数据时返回 undefined，调用方回退到 props.series 示例数据） */
@@ -150,7 +175,7 @@ export function retainCurveTimeWindow(widgetId: string, tagIds: string[], maxPoi
       buf.t.splice(0, drop)
       buf.v.splice(0, drop)
     }
-    spliceCurveBreaks(buf.t, buf.v)
+    spliceCurveBreaks(buf.t, buf.v, gapBreakOf(buf))
   }
 }
 
@@ -161,8 +186,9 @@ export function pushCurveSample(
   value: number | null,
   maxPoints?: number,
   at?: number,
+  scanPeriodMs?: number | null,
 ): void {
-  push(curveSeries, `${widgetId}|${tagId}`, value, clampCap(maxPoints), at ?? Date.now())
+  push(curveSeries, `${widgetId}|${tagId}`, value, clampCap(maxPoints), at ?? Date.now(), scanPeriodMs)
 }
 
 export function curveSamples(widgetId: string, tagId: string): Array<number | null> | undefined {
@@ -191,6 +217,7 @@ export function prependCurveHistory(
   times: number[],
   values: Array<number | null>,
   maxPoints?: number,
+  scanPeriodMs?: number | null,
 ): boolean {
   if (times.length < 2 || times.length !== values.length) return false
   const key = `${widgetId}|${tagId}`
@@ -221,7 +248,7 @@ export function prependCurveHistory(
     if (!leftT.length) return { t: rightT.slice(), v: rightV.slice() }
     if (!rightT.length) return { t: leftT.slice(), v: leftV.slice() }
     const gap = (rightT[0] ?? 0) - (leftT[leftT.length - 1] ?? 0)
-    if (gap > CURVE_GAP_BREAK_MS) {
+    if (gap > gapBreakMs) {
       return {
         t: [...leftT, (leftT[leftT.length - 1] ?? 0) + 1, ...rightT],
         v: [...leftV, null, ...rightV],
@@ -230,6 +257,9 @@ export function prependCurveHistory(
     return { t: leftT.concat(rightT), v: leftV.concat(rightV) }
   }
 
+  const gapBreakMs = curveGapBreakMs(
+    scanPeriodMs !== undefined ? scanPeriodMs : existing?.scanPeriodMs,
+  )
   let merged = { t: existing?.t ?? [], v: existing?.v ?? [] }
   if (headT.length) merged = join(headT, headV, merged.t, merged.v)
   if (tailT.length) merged = join(merged.t, merged.v, tailT, tailV)
@@ -240,8 +270,11 @@ export function prependCurveHistory(
     t.splice(0, drop)
     v.splice(0, drop)
   }
-  spliceCurveBreaks(t, v)
-  curveSeries.set(key, { t, v })
+  spliceCurveBreaks(t, v, gapBreakMs)
+  const next: SampleBuffer = { t, v }
+  const scan = scanPeriodMs !== undefined ? scanPeriodMs : existing?.scanPeriodMs
+  if (scan !== undefined) next.scanPeriodMs = scan
+  curveSeries.set(key, next)
   return true
 }
 

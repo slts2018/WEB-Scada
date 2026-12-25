@@ -42,6 +42,16 @@ import {
   retainCurveTimeWindow,
 } from '@/shared/runtime/trendSeries'
 
+/** 曲线变量的扫描周期；变量库里为空时返回 null（断线按运行缺省 50ms 算）。 */
+function curveScanPeriodMs(tagId: string): number | null {
+  try {
+    const ms = useTagStore().metas.find((meta) => meta.tagId === tagId)?.scanPeriodMs
+    return ms == null ? null : Number(ms)
+  } catch {
+    return null
+  }
+}
+
 export interface ResolvedVisual {
   widget: Widget2D
   blink: boolean
@@ -277,7 +287,7 @@ function feedEchartCurves(
         const series = trendHistorySeries(widget.id, curve.tagId)
         const times = trendHistoryTimes(widget.id, curve.tagId)
         if (!series || !times || times.length < 2) continue
-        if (!prependCurveHistory(widget.id, curve.tagId, times, series, maxPoints)) continue
+        if (!prependCurveHistory(widget.id, curve.tagId, times, series, maxPoints, curveScanPeriodMs(curve.tagId))) continue
         echartHistorySeeded.add(key)
       }
     }
@@ -391,7 +401,7 @@ function feedTrendCurves(
     // 质量坏了/离线 = 真缺口（画断线）
     const value = tag.quality === 'Bad' || tag.quality === 'Offline' ? null : asNumber(tag.value)
     // 先按硬上限留点；下面再用各曲线共用的时间窗裁，不能在这里按 maxPoints 把快变量裁短
-    pushCurveSample(widget.id, curve.tagId, value, 5000, at)
+    pushCurveSample(widget.id, curve.tagId, value, 5000, at, curveScanPeriodMs(curve.tagId))
   }
   retainCurveTimeWindow(
     widget.id,
@@ -411,7 +421,13 @@ function applyTrendLiveSample(widget: Widget2D, tag: TagValue): boolean {
   if (trendIngestStamp.get(key) === tag.timestamp) return true
   trendIngestStamp.set(key, tag.timestamp)
   if (n === null) return true
-  pushLiveSeries(widget.id, n, Math.max(5, Number(widget.props.maxPoints) || 40))
+  pushLiveSeries(
+    widget.id,
+    n,
+    Math.max(5, Number(widget.props.maxPoints) || 40),
+    undefined,
+    tag.tagId ? curveScanPeriodMs(tag.tagId) : null,
+  )
   return true
 }
 
