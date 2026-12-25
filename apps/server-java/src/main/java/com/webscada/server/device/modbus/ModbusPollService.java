@@ -787,11 +787,12 @@ public class ModbusPollService {
 
   private void markDisabledTagsBad(Set<String> disabledIds) {
     if (disabledIds == null || disabledIds.isEmpty()) return;
+    long timestamp = System.currentTimeMillis();
     for (TagMeta meta : runtime.getMetas()) {
       if (meta.deviceId() == null || !disabledIds.contains(meta.deviceId())) continue;
       TagValue cur = runtime.getTagValue(meta.tagId());
       if (cur != null && ("Bad".equals(cur.quality()) || "Offline".equals(cur.quality()))) continue;
-      markBad(meta);
+      markBad(meta, timestamp);
     }
   }
 
@@ -983,11 +984,27 @@ public class ModbusPollService {
   }
 
   private List<TagMeta> collectDue(List<TagMeta> tags, long now) {
-    List<TagMeta> due = new ArrayList<>();
+    // legacy 也按同一设备、同一扫描周期整组到期：组内任一到期则整组一起采，共用本轮 now。
+    Map<Integer, List<TagMeta>> byPeriod = new HashMap<>();
     for (TagMeta meta : tags) {
-      if (!scanDue(meta.tagId(), scanPeriod(meta), now)) continue;
-      due.add(meta);
-      lastScanAt.put(meta.tagId(), now);
+      byPeriod.computeIfAbsent(scanPeriod(meta), k -> new ArrayList<>()).add(meta);
+    }
+    List<TagMeta> due = new ArrayList<>();
+    for (Map.Entry<Integer, List<TagMeta>> pe : byPeriod.entrySet()) {
+      int period = pe.getKey();
+      List<TagMeta> group = pe.getValue();
+      boolean anyDue = false;
+      for (TagMeta meta : group) {
+        if (scanDue(meta.tagId(), period, now)) {
+          anyDue = true;
+          break;
+        }
+      }
+      if (!anyDue) continue;
+      for (TagMeta meta : group) {
+        due.add(meta);
+        lastScanAt.put(meta.tagId(), now);
+      }
     }
     return due;
   }

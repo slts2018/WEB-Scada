@@ -546,12 +546,13 @@ public class TagRuntimeService {
       return;
     }
     if (disabled.isEmpty()) return;
+    long timestamp = System.currentTimeMillis();
     for (TagMeta meta : metas) {
       if (meta == null || meta.deviceId() == null || !disabled.contains(meta.deviceId())) continue;
       TagValue cur = values.get(meta.tagId());
       if (cur != null && ("Bad".equals(cur.quality()) || "Offline".equals(cur.quality())) ) continue;
       Object v = cur != null ? cur.value() : defaultValueForType(meta.dataType());
-      setTagValue(meta.tagId(), v, "Bad");
+      setTagValue(meta.tagId(), v, "Bad", timestamp);
     }
   }
 

@@ -233,7 +233,8 @@ public class Mcd4000PollService {
   }
 
   private void markBad(List<BoundTag> tags) {
-    for (BoundTag bt : tags) markOne(bt, "Bad");
+    long timestamp = System.currentTimeMillis();
+    for (BoundTag bt : tags) markOne(bt, "Bad", timestamp);
   }
 
   private void markOne(BoundTag bt, String quality) {

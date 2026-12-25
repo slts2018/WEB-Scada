@@ -219,7 +219,8 @@ public class OpcUaPollService {
   }
 
   private void markBad(List<TagMeta> tags) {
-    for (TagMeta meta : tags) markOne(meta, "Bad");
+    long timestamp = System.currentTimeMillis();
+    for (TagMeta meta : tags) markOne(meta, "Bad", timestamp);
   }
 
   private void markOne(TagMeta meta, String quality) {

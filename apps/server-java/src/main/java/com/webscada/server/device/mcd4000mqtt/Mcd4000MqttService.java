@@ -237,10 +237,11 @@ public class Mcd4000MqttService {
   }
 
   private void markDeviceBad(String deviceId) {
+    long timestamp = System.currentTimeMillis();
     for (BoundTag bt : boundTags(deviceId)) {
       TagValue cur = runtime.getTagValue(bt.meta.tagId());
       Object v = cur != null ? cur.value() : fallback(bt.meta.dataType());
-      runtime.setTagValue(bt.meta.tagId(), v, "Bad");
+      runtime.setTagValue(bt.meta.tagId(), v, "Bad", timestamp);
     }
   }
 
