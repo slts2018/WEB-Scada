@@ -72,7 +72,7 @@ import {
   setActiveTrendToolbar,
   shouldHandleTrendKeys,
 } from '@/shared/runtime/trendToolbarFocus'
-import { tagDisplayFormat } from '@/shared/runtime/tagDisplay'
+import { tagDisplayFormat, trendCurveDisplayName } from '@/shared/runtime/tagDisplay'
 
 /** 曲线标识（单位和小数位在变量上，不在这里配） */
 export interface TrendToolbarCurve {
@@ -340,10 +340,12 @@ const formatOf = computed(() => {
   return map
 })
 
-/** 点表表头：变量名后补上单位，现场看表不用猜量纲 */
+/** 导出点表表头：图例名 / 变量名（都没有时用变量标识）后补上单位，与点表一致 */
 function headerOf(tagId: string): string {
+  const curve = (props.curves ?? []).find((item) => item.tagId === tagId)
+  const name = trendCurveDisplayName(tagId, curve?.label)
   const unit = formatOf.value.get(tagId)?.unit?.trim()
-  return unit ? `${tagId} (${unit})` : tagId
+  return unit ? `${name} (${unit})` : name
 }
 
 /* ---------- 点表（图下方弹出的数据表，与游标联动） ---------- */

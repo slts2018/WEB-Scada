@@ -35,3 +35,21 @@ export function widgetValueTagId(widget: Pick<Widget2D, 'animationLinks' | 'bind
 export function formatTagNumber(value: number, tagId: string): string {
   return formatTrendNumber(value, tagDisplayFormat(tagId).decimals)
 }
+
+/**
+ * 历史趋势点表表头给人看的名字，规则与图例一致：
+ * 用户在「图例名」里填了 → 用用户填的；没填 → 用变量表里的变量名；变量名也找不到 → 用变量标识。
+ */
+export function trendCurveDisplayName(tagId: string, label?: string): string {
+  const custom = typeof label === 'string' ? label.trim() : ''
+  if (custom) return custom
+  if (!tagId) return ''
+  try {
+    const meta = useTagStore().metas.find((item) => item.tagId === tagId)
+    const name = typeof meta?.name === 'string' ? meta.name.trim() : ''
+    if (name) return name
+  } catch {
+    // 变量表还没就绪时退回变量标识
+  }
+  return tagId
+}

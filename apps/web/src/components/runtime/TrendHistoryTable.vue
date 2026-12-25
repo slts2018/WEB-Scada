@@ -8,7 +8,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatTrendValue, type TrendValueFormat } from '@web-scada/core'
-import { tagDisplayFormat } from '@/shared/runtime/tagDisplay'
+import { tagDisplayFormat, trendCurveDisplayName } from '@/shared/runtime/tagDisplay'
 import { onTrendHistoryCursor, trendHistoryCursorOf } from '@/shared/runtime/trendHistoryCursor'
 import {
   TREND_TABLE_PAGE_SIZES,
@@ -52,10 +52,12 @@ function fmtNumber(tagId: string, value: number | null): string {
   return formatTrendValue(value, formatOf.value.get(tagId))
 }
 
-/** 表头：变量名后补单位，现场看表不用猜量纲 */
+/** 表头：图例名 / 变量名（都没有时用变量标识）后补单位，现场看表不用猜量纲 */
 function headerOf(tagId: string): string {
+  const curve = (props.curves ?? []).find((item) => item.tagId === tagId)
+  const name = trendCurveDisplayName(tagId, curve?.label)
   const unit = formatOf.value.get(tagId)?.unit?.trim()
-  return unit ? `${tagId} (${unit})` : tagId
+  return unit ? `${name} (${unit})` : name
 }
 
 const total = computed(() => rows.value?.times.length ?? 0)
@@ -126,7 +128,8 @@ function changePageSize(size: number): void {
 function fmtRowTime(ms: number): string {
   const d = new Date(ms)
   const p2 = (n: number) => String(n).padStart(2, '0')
-  return `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`
+  const p3 = (n: number) => String(n).padStart(3, '0')
+  return `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}.${p3(d.getMilliseconds())}`
 }
 
 function refresh(): void {
