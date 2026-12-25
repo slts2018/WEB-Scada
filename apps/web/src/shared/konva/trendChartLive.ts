@@ -81,6 +81,8 @@ export function createTrendLiveOverlay(opts: {
     pendingPan: boolean | undefined
     flushTimer: ReturnType<typeof setTimeout> | null
     flushing: boolean
+    /** 上一次排队写入的 option 指纹；内容没变就不再 setOption */
+    lastOptionSig: string | null
   }
 
   const hiddenNamesOf = (item: LiveItem): string[] =>
@@ -190,6 +192,52 @@ export function createTrendLiveOverlay(opts: {
     } finally {
       item.flushing = false
     }
+  }
+
+  /**
+   * option 的内容指纹。formatter 是每次新建的函数，JSON 会丢掉它们；
+   * 图例名、单位、小数位只在 formatter 闭包里，所以把 formatter 的输出也算进去。
+   */
+  const trendOptionSignature = (option: Record<string, unknown>): string => {
+    const extra: string[] = []
+    const legend = option.legend as { formatter?: unknown; data?: unknown } | undefined
+    if (legend && typeof legend.formatter === 'function' && Array.isArray(legend.data)) {
+      for (const name of legend.data) {
+        try {
+          extra.push(String((legend.formatter as (n: unknown) => unknown)(name)))
+        } catch {
+          extra.push('')
+        }
+      }
+    }
+    const tooltip = option.tooltip as { formatter?: unknown } | undefined
+    const series = Array.isArray(option.series) ? (option.series as Array<{ name?: unknown; data?: unknown }>) : []
+    if (tooltip && typeof tooltip.formatter === 'function') {
+      const fmt = tooltip.formatter as (params: unknown) => unknown
+      series.forEach((s, si) => {
+        const data = Array.isArray(s?.data) ? s.data : []
+        const sample = data.find((d) => d != null)
+        try {
+          extra.push(
+            String(
+              fmt([
+                {
+                  seriesIndex: si,
+                  seriesName: String(s?.name ?? ''),
+                  value: Array.isArray(sample) ? sample : [0, 1],
+                  axisValueLabel: '',
+                  name: '',
+                  marker: '',
+                },
+              ]),
+            ),
+          )
+        } catch {
+          extra.push('')
+        }
+      })
+    }
+    return JSON.stringify(option) + '\u0002' + extra.join('\u0001')
   }
 
   const queueOption = (
@@ -303,6 +351,7 @@ export function createTrendLiveOverlay(opts: {
         pendingPan: undefined,
         flushTimer: null,
         flushing: false,
+        lastOptionSig: null,
       }
       live.set(slot.widgetId, item)
       // 双击 = 滑块回到这次查询的整段，不重新查
@@ -400,12 +449,20 @@ export function createTrendLiveOverlay(opts: {
       const epoch = String(trendHistoryViewEpoch(slot.widgetId))
       const epochChanged = el.dataset.winEpoch != null && el.dataset.winEpoch !== epoch
       if (epochChanged) setTrendZoom(slot.widgetId, null)
-      queueOption(
-        item,
-        slot.option,
-        { notMerge: false, lazyUpdate: false, replaceMerge: ['series'] },
-        epochChanged,
-      )
+      // 运行端每次实时值更新都会走到这里。已经查好的历史窗口如果 option 没变，
+      // 再 setOption 会先 hideTip，鼠标停着的悬停读数框就会自己消失。
+      // 内容没变且查询窗口没换时不重灌；搜索、刷新、缩放窗口、图例、点表高度等会改 option，仍照常重画。
+      const optionSig = trendOptionSignature(slot.option)
+      const unchanged = existed && !epochChanged && item.lastOptionSig === optionSig
+      if (!unchanged) {
+        queueOption(
+          item,
+          slot.option,
+          { notMerge: false, lazyUpdate: false, replaceMerge: ['series'] },
+          epochChanged,
+        )
+        item.lastOptionSig = optionSig
+      }
       el.dataset.winEpoch = epoch
     }
   }
