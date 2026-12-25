@@ -12,6 +12,13 @@ const visible = new Set<string>()
 const listeners = new Set<() => void>()
 /** 图表侧算好并写回来的"点表实际占多高"（屏幕像素）—— 表本身按这个值撑开 */
 const heights = new Map<string, number>()
+/**
+ * 用户拖点表上边缘分隔条定下的高度（屏幕像素）。只存在这次运行的内存里，不写工程；
+ * 刷新页面就回到自动高度。有它时优先于自动高度。
+ */
+const userHeights = new Map<string, number>()
+/** 用户能把点表拉到多高（屏幕像素）：没有表时绘图区高度减去要留给曲线的最小高度 */
+const userMaxHeights = new Map<string, number>()
 
 /** 点表高度上限/下限（屏幕像素） */
 export const TREND_TABLE_MAX_H = 150
@@ -70,17 +77,45 @@ export function setTrendHistoryTableVisible(widgetId: string, on: boolean): void
   emit()
 }
 
-/** 图表算好的点表高度写回来（自己会 emit，让表和图表同步重排） */
-export function setTrendHistoryTableHeight(widgetId: string, height: number): void {
+/**
+ * 图表算好的点表高度写回来（自己会 emit，让表和图表同步重排）。
+ * availablePlot 是"没有表时绘图区能有多少高"，用来算用户拖动时的上限。
+ */
+export function setTrendHistoryTableHeight(widgetId: string, height: number, availablePlot?: number): void {
   const next = Math.max(0, Math.round(Number.isFinite(height) ? height : 0))
-  if (heights.get(widgetId) === next) return
+  let maxNext = userMaxHeights.get(widgetId)
+  if (availablePlot != null && Number.isFinite(availablePlot)) {
+    maxNext = Math.max(next, TREND_TABLE_MIN_H, Math.round(availablePlot - MIN_PLOT_H))
+  }
+  const sameHeight = heights.get(widgetId) === next
+  const sameMax = maxNext == null || userMaxHeights.get(widgetId) === maxNext
+  if (sameHeight && sameMax) return
   heights.set(widgetId, next)
+  if (maxNext != null) userMaxHeights.set(widgetId, maxNext)
   emit()
 }
 
-/** 图表底部要让出的高度（屏幕像素；0 = 没有点表） */
+function clampUserHeight(widgetId: string, height: number): number {
+  const auto = heights.get(widgetId) ?? 0
+  const max = Math.max(userMaxHeights.get(widgetId) ?? auto, auto, TREND_TABLE_MIN_H)
+  const min = Math.min(TREND_TABLE_MIN_H, max)
+  return Math.max(min, Math.min(max, Math.round(height)))
+}
+
+/** 用户拖分隔条：记下这次运行里的点表高度（不写工程） */
+export function setTrendHistoryTableUserHeight(widgetId: string, height: number): void {
+  if (!Number.isFinite(height)) return
+  const next = clampUserHeight(widgetId, height)
+  if (userHeights.get(widgetId) === next) return
+  userHeights.set(widgetId, next)
+  emit()
+}
+
+/** 图表底部要让出的高度（屏幕像素；0 = 没有点表）。用户拖过就用拖出来的高度 */
 export function trendHistoryTableHeightOf(widgetId: string): number {
   if (!visible.has(widgetId)) return 0
+  const user = userHeights.get(widgetId)
+  if (user != null) return clampUserHeight(widgetId, user)
   return heights.get(widgetId) ?? 0
 }
 

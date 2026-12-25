@@ -14,6 +14,7 @@ import {
 import { TREND_TOOLBAR_ROW, trendToolbarMeasuredHeight } from '@/shared/runtime/trendHistoryQuery'
 import {
   setTrendHistoryTableHeight,
+  trendHistoryTableHeightOf,
   trendHistoryTableVisibleOf,
   trendTableHeightBudget,
 } from '@/shared/runtime/trendHistoryTable'
@@ -72,9 +73,14 @@ export function syncNativeTrendCharts(opts: {
     if (widget.type === 'trendHistory') {
       let tableH = 0
       if (trendHistoryTableVisibleOf(widget.id)) {
-        tableH = trendTableHeightBudget(trendChartLayout(spec).grid.height)
+        const availablePlot = trendChartLayout(spec).grid.height
+        tableH = trendTableHeightBudget(availablePlot)
+        setTrendHistoryTableHeight(widget.id, tableH, availablePlot)
+        // 用户拖过点表上边缘的分隔条时，图表让出的高度跟着用户定的高度走
+        tableH = trendHistoryTableHeightOf(widget.id)
+      } else {
+        setTrendHistoryTableHeight(widget.id, tableH)
       }
-      setTrendHistoryTableHeight(widget.id, tableH)
       spec.chromeBottom = tableH
     }
     // 历史趋势的滑块是 ECharts 自己的显示缩放，不要再把百分比写进轴的最小/最大，否则会缩两次

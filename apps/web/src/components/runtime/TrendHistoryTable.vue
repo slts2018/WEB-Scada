@@ -13,6 +13,8 @@ import { onTrendHistoryCursor, trendHistoryCursorOf } from '@/shared/runtime/tre
 import {
   TREND_TABLE_PAGE_SIZES,
   onTrendHistoryTableChange,
+  setTrendHistoryTableUserHeight,
+  trendHistoryTableHeightOf,
   setTrendHistoryTablePage,
   trendHistoryTablePageOf,
 } from '@/shared/runtime/trendHistoryTable'
@@ -177,10 +179,59 @@ watch(
 )
 
 
+/**
+ * 上边缘分隔条：向上拖点表变高、曲线变矮，向下拖点表变矮。
+ * 高度只记在这次运行的内存里（trendHistoryTable 模块），不写工程。
+ */
+let resizeDrag: { pointerId: number; startY: number; startH: number; scale: number; el: HTMLElement } | null = null
+
+function onResizeDown(e: PointerEvent): void {
+  if (e.button !== 0) return
+  const el = e.currentTarget as HTMLElement
+  const box = wrap.value
+  // 画面若被整体缩放，指针走的屏幕像素要换回布局像素
+  const scale = box && box.offsetHeight > 0 ? box.getBoundingClientRect().height / box.offsetHeight : 1
+  const startH = trendHistoryTableHeightOf(props.widgetId) || box?.offsetHeight || 0
+  resizeDrag = { pointerId: e.pointerId, startY: e.clientY, startH, scale: scale > 0 ? scale : 1, el }
+  try {
+    el.setPointerCapture(e.pointerId)
+  } catch {
+    /* 不支持捕获时仍靠元素自身的 pointermove */
+  }
+  e.preventDefault()
+}
+
+function onResizeMove(e: PointerEvent): void {
+  const drag = resizeDrag
+  if (!drag || drag.pointerId !== e.pointerId) return
+  const dy = (e.clientY - drag.startY) / drag.scale
+  setTrendHistoryTableUserHeight(props.widgetId, drag.startH - dy)
+}
+
+function onResizeUp(e: PointerEvent): void {
+  const drag = resizeDrag
+  if (!drag || drag.pointerId !== e.pointerId) return
+  resizeDrag = null
+  try {
+    drag.el.releasePointerCapture(e.pointerId)
+  } catch {
+    /* 已释放 */
+  }
+}
+
 </script>
 
 <template>
   <div ref="wrap" class="table-wrap" @pointerdown.stop @mousedown.stop @click.stop @dblclick.stop @wheel.stop>
+    <div
+      class="table-resize"
+      title="上下拖动调整点表高度"
+      @pointerdown.stop="onResizeDown"
+      @pointermove="onResizeMove"
+      @pointerup="onResizeUp"
+      @pointercancel="onResizeUp"
+      @mousedown.stop
+    ></div>
     <table>
       <thead>
         <tr>
@@ -253,9 +304,34 @@ watch(
   border-bottom: 1px solid #16223a;
 }
 
-.table-wrap th {
+/* 上边缘分隔条：贴在点表和上方曲线之间，上下拖动改点表高度 */
+.table-resize {
   position: sticky;
   top: 0;
+  z-index: 4;
+  flex: 0 0 7px;
+  height: 7px;
+  cursor: ns-resize;
+  touch-action: none;
+  background: #13233b;
+  border-bottom: 1px solid #1e3a5f;
+}
+.table-resize::after {
+  content: '';
+  display: block;
+  width: 40px;
+  height: 3px;
+  margin: 2px auto 0;
+  border-radius: 2px;
+  background: #64748b;
+}
+.table-resize:hover::after {
+  background: #93c5fd;
+}
+
+.table-wrap th {
+  position: sticky;
+  top: 7px;
   background: #0f1a2c;
   color: #94a3b8;
   font-weight: normal;
