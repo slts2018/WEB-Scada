@@ -251,7 +251,7 @@ const toAt = ref<Date | null>(null)
 const editingField = ref<'from' | 'to' | null>(null)
 const showHelp = ref(false)
 
-/** 原始点可视时长滑条：只改查询条件里这段有多长（短→长），不跳到某一时刻。结束时间保持不动。点「搜索」后才请求。 */
+/** 原始点可视时长滑条：只改查询条件里这段有多长（短→长），不跳到某一时刻。开始时间保持不动，结束 = 开始 + 长度。点「搜索」后才请求。 */
 const RAW_SPAN_MIN_MS = 5 * 1000
 const tagStore = useTagStore()
 /** 图上最短扫描周期 × 1200 点。未知周期按 50ms 估，避免先放出过长窗口再截断。 */
@@ -285,6 +285,12 @@ function draftEndMs(): number {
   return trendHistoryWindowOf(props.widgetId)?.to ?? Date.now()
 }
 
+function draftStartMs(): number {
+  const t = fromAt.value?.getTime()
+  if (Number.isFinite(t)) return t as number
+  return trendHistoryWindowOf(props.widgetId)?.from ?? Date.now()
+}
+
 /** 拖动过程中立刻改长度数字和旁边的时长文字 / 气泡，不改开始/结束日期框（每帧改 DatePicker 会卡顿），也不发查询。 */
 function onRawSpanInput(v: number | number[]): void {
   const span = clampRawSpan(Number(Array.isArray(v) ? v[0] : v) * 1000)
@@ -304,13 +310,13 @@ watch(rawSpanMaxMs, (maxMs) => {
   if (rawSpanMs.value > maxMs) rawSpanMs.value = maxMs
 })
 
-/** 松手后再回填开始时间（结束不动）。不发查询。 */
+/** 松手后再回填结束时间（开始不动）：结束 = 开始 + 长度。不发查询。 */
 function setDraftRawSpan(ms: number): void {
   const span = clampRawSpan(Number(ms))
   rawSpanMs.value = span
-  const to = draftEndMs()
-  fromAt.value = new Date(to - span)
-  toAt.value = new Date(to)
+  const from = draftStartMs()
+  fromAt.value = new Date(from)
+  toAt.value = new Date(from + span)
   draftDirty.value = true
 }
 
@@ -592,7 +598,7 @@ function onDraftToChange(): void {
 
 /**
  * 点「搜索」：把间隔 / 开始 / 结束或长度草稿一次性交给查询。
- * 原始点：结束保持草稿右端（默认是当前窗口右端），开始 = 结束 - 长度。
+ * 原始点：开始用条上的开始时间，结束 = 开始 + 长度。
  */
 function searchDraft(): void {
   let to = toAt.value?.getTime()
@@ -600,8 +606,8 @@ function searchDraft(): void {
   if (interval.value === 'raw') {
     const span = clampRawSpan(rawSpanMs.value)
     rawSpanMs.value = span
-    to = Number.isFinite(to) ? (to as number) : draftEndMs()
-    from = (to as number) - span
+    from = Number.isFinite(from) ? (from as number) : draftStartMs()
+    to = (from as number) + span
     fromAt.value = new Date(from)
     toAt.value = new Date(to as number)
   }
@@ -684,7 +690,7 @@ const SHORTCUTS: Array<{ key: string; text: string }> = [
   { key: '间隔', text: '自动 / 原始点 / 固定聚合只改查询条件并切换条上控件，点「搜索」后才请求；下拉框保持所选草稿，不会弹回上一笔' },
   { key: '开始/结束', text: '起止时间各自一个输入框（秒精度）。只改查询条件，点「搜索」后才请求' },
   { key: '过去', text: '按现在往前准备一段：填数字并选秒 / 分钟 / 小时 / 天，点「搜索」后才请求' },
-  { key: '长度', text: '间隔为「原始点」时出现：只改这段能看多长（短→长），最长 = 本图最短扫描周期 × 1200 点（50ms 约 1 分钟）；结束时间保持当前窗口右端；拖动时旁边时长立刻更新，点「搜索」后才请求，滑块保持所停位置' },
+  { key: '长度', text: '间隔为「原始点」时出现：只改这段能看多长（短→长），最长 = 本图最短扫描周期 × 1200 点（50ms 约 1 分钟）；开始时间保持不动，结束 = 开始 + 长度；拖动时旁边时长立刻更新，点「搜索」后才请求，滑块保持所停位置' },
   { key: '← / →', text: '游标按采样点前后移动' },
   { key: '+ / -', text: '以游标为中心放大 / 缩小时间窗' },
   { key: 'Esc', text: '清除游标（最大化时退出最大化）' },
@@ -779,7 +785,7 @@ const SHORTCUTS: Array<{ key: string; text: string }> = [
               :format-tooltip="formatRawSpanTooltip"
               :model-value="rawSpanSec"
               :disabled="!canEdit()"
-              title="只改查询条件里这段能看多长（短→长），最长为最短扫描周期 × 1200 点。结束时间保持当前窗口右端。点搜索后才查询，滑块不会被弹回上限。拖动时时长立刻更新"
+              title="只改查询条件里这段能看多长（短→长），最长为最短扫描周期 × 1200 点。开始时间保持不动，结束 = 开始 + 长度。点搜索后才查询，滑块不会被弹回上限。拖动时时长立刻更新"
               @input="onRawSpanInput"
               @update:model-value="onRawSpanInput"
               @change="(v: number | number[]) => setDraftRawSpan(Number(Array.isArray(v) ? v[0] : v) * 1000)"
