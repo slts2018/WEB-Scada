@@ -67,7 +67,7 @@ const contentSummary = computed(() => {
     return '此内置图元类型已从产品中移除，请改用 ECharts 图表'
   }
   if (current.type === 'trendHistory') {
-    const n = trendCurves(current.props).filter((c) => c.tagId).length
+    const n = trendCurves(current.props, { unlimited: true }).filter((c) => c.tagId).length
     return n ? `已配置 ${n} 条曲线` : '未添加曲线变量'
   }
   if (current.type === 'echart') {
@@ -128,7 +128,8 @@ function updateProp(key: string, value: string | number | boolean | string[]) {
  * 趋势图元的多曲线变量（props.curves）。
  * 列表非空时优先于旧的 valueOut / prop=value 单值绑定；为空时完全沿用旧行为。
  */
-const trendCurveList = computed(() => trendCurves(widget.value?.props))
+// 设计端列出全部已保存曲线：超过 8 条的旧配置照样显示，编辑时不会被裁成 8 条。能否再加仍按 8 条判断。
+const trendCurveList = computed(() => trendCurves(widget.value?.props, { unlimited: true }))
 
 function writeTrendCurves(next: TrendCurve[]) {
   if (!widget.value) return
@@ -147,11 +148,14 @@ function writeTrendCurves(next: TrendCurve[]) {
   })
 }
 
+/** 历史趋势已到 8 条（或旧配置已超过 8 条）时，不能再加 */
+const trendCurveFull = computed(() => trendCurveList.value.length >= TREND_MAX_CURVES)
+
 function addTrendCurve() {
   const list = trendCurveList.value
   if (!widget.value) return
   if (list.length >= TREND_MAX_CURVES) {
-    ElMessage.warning(`最多 ${TREND_MAX_CURVES} 条曲线`)
+    ElMessage.warning(`最多 ${TREND_MAX_CURVES} 条曲线，不能再添加`)
     return
   }
   // 只加一行"空变量"，由你自己选 —— 不再自动挑一个变量塞进来（否则会静默改掉图元绑定的变量）
@@ -184,7 +188,7 @@ function addTrendCurves(tagIds: string[]) {
   trendAddSelection.value = []
   if (!added) {
     ElMessage.warning(
-      list.length >= TREND_MAX_CURVES ? `最多 ${TREND_MAX_CURVES} 条曲线` : '这些变量已经在曲线列表里',
+      list.length >= TREND_MAX_CURVES ? `最多 ${TREND_MAX_CURVES} 条曲线，不能再添加` : '这些变量已经在曲线列表里',
     )
     return
   }
@@ -229,6 +233,16 @@ const echartUsesTimeRange = computed(() => {
   return variant.startsWith('line') || variant.startsWith('area')
 })
 const echartKind = computed(() => echartContentKind(echartVariant.value))
+
+/**
+ * 实时曲线：折线 / 面积各变体。运行时它们都经 trendCurves 读曲线，最多 8 条，
+ * 所以内容配置里添加曲线也最多 8 条。其它图表仍用各自原来的项数上限。
+ */
+const echartIsLiveCurve = computed(() => echartUsesTimeRange.value)
+const echartAddMax = computed(() =>
+  echartIsLiveCurve.value ? TREND_MAX_CURVES : echartItemMax(echartKind.value),
+)
+const echartAddFull = computed(() => echartRows.value.length >= echartAddMax.value)
 const echartHasAxis = computed(() =>
   echartKind.value === 'category' || echartKind.value === 'multi' || echartKind.value === 'scatter' || echartKind.value === 'heatmap',
 )
@@ -304,9 +318,9 @@ function setEchartTag(index: number, tagId: string, key: 'tagId' | 'xTagId') {
 
 function addEchartItem() {
   const list = echartRows.value
-  const max = echartItemMax(echartKind.value)
+  const max = echartAddMax.value
   if (list.length >= max) {
-    ElMessage.warning(`最多 ${max} 项`)
+    ElMessage.warning(echartIsLiveCurve.value ? `最多 ${max} 条曲线，不能再添加` : `最多 ${max} 项`)
     return
   }
   const item = blankEchartItem(echartKind.value, list.length)
@@ -334,7 +348,7 @@ const echartAddSelection = ref<string[]>([])
 function addEchartItems(tagIds: string[]) {
   if (!widget.value || echartKind.value === 'gauge' || !tagIds.length) return
   const kind = echartKind.value
-  const max = echartItemMax(kind)
+  const max = echartAddMax.value
   const list = echartRows.value.map((item) => ({ ...item }))
   const used = new Set(list.map((item) => item.tagId).filter((id): id is string => Boolean(id)))
   let added = 0
@@ -359,7 +373,13 @@ function addEchartItems(tagIds: string[]) {
   }
   echartAddSelection.value = []
   if (!added) {
-    ElMessage.warning(list.length >= max ? '最多 ' + max + ' 项' : '这些变量已经在列表里')
+    ElMessage.warning(
+      list.length >= max
+        ? echartIsLiveCurve.value
+          ? '最多 ' + max + ' 条曲线，不能再添加'
+          : '最多 ' + max + ' 项'
+        : '这些变量已经在列表里',
+    )
     return
   }
   writeEchartItems(list)
@@ -899,7 +919,7 @@ async function replaceImage(e: Event) {
                     collapse-tags
                     collapse-tags-tooltip
                     placeholder="批量添加变量"
-                    :disabled="trendCurveList.length >= TREND_MAX_CURVES"
+                    :disabled="trendCurveFull"
                     @change="(v: string[]) => addTrendCurves(v)"
                   >
                     <el-option
@@ -910,10 +930,13 @@ async function replaceImage(e: Event) {
                       :disabled="trendCurveTagIds.has(item.meta.tagId)"
                     />
                   </el-select>
-                  <el-button :disabled="trendCurveList.length >= TREND_MAX_CURVES" @click="addTrendCurve">
+                  <el-button :disabled="trendCurveFull" @click="addTrendCurve">
                     加一行
                   </el-button>
                 </div>
+                <p v-if="trendCurveFull" class="curve-limit-note">
+                  最多 {{ TREND_MAX_CURVES }} 条曲线，已有 {{ trendCurveList.length }} 条，不能再添加
+                </p>
               </div>
             </section>
 
@@ -1237,7 +1260,7 @@ async function replaceImage(e: Event) {
                     collapse-tags
                     collapse-tags-tooltip
                     placeholder="批量添加变量"
-                    :disabled="echartRows.length >= echartItemMax(echartKind)"
+                    :disabled="echartAddFull"
                     @change="(v: string[]) => addEchartItems(v)"
                   >
                     <el-option
@@ -1248,8 +1271,11 @@ async function replaceImage(e: Event) {
                       :disabled="echartItemTagIds.has(item.meta.tagId)"
                     />
                   </el-select>
-                  <el-button :disabled="echartRows.length >= echartItemMax(echartKind)" @click="addEchartItem">加一项</el-button>
+                  <el-button :disabled="echartAddFull" @click="addEchartItem">加一项</el-button>
                 </div>
+                <p v-if="echartIsLiveCurve && echartAddFull" class="curve-limit-note">
+                  最多 {{ echartAddMax }} 条曲线，已有 {{ echartRows.length }} 条，不能再添加
+                </p>
               </div>
             </section>
           </template>
@@ -1650,6 +1676,13 @@ label.top :deep(.el-textarea__inner) {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+.content-form .curve-limit-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--el-color-warning);
 }
 
 .content-form .curve-actions {

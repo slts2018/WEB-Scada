@@ -663,7 +663,16 @@ function finiteOrUndefined(v: unknown): number | undefined {
  * 读 props.curves（严格校验 + 去重 + 上限 8）。
  * 非法项（无 tagId / 重复 tagId / 非对象）直接跳过，不让坏数据进渲染。
  */
-export function trendCurves(props: Record<string, unknown> | undefined | null): TrendCurve[] {
+export function trendCurves(
+  props: Record<string, unknown> | undefined | null,
+  opts?: {
+    /**
+     * 设计端内容配置用：不按 8 条截断，已保存的超过 8 条的旧配置原样列出，
+     * 编辑其它曲线时不会把多出来的写掉。运行时不传，仍最多读 8 条。
+     */
+    unlimited?: boolean
+  },
+): TrendCurve[] {
   const raw = props?.curves
   if (!Array.isArray(raw)) return []
   const out: TrendCurve[] = []
@@ -698,7 +707,7 @@ export function trendCurves(props: Record<string, unknown> | undefined | null): 
       unit,
       decimals,
     })
-    if (out.length >= TREND_MAX_CURVES) break
+    if (!opts?.unlimited && out.length >= TREND_MAX_CURVES) break
   }
   return out
 }
