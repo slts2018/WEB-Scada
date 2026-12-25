@@ -320,6 +320,52 @@ function removeEchartItem(index: number) {
   writeEchartItems(echartRows.value.filter((_, i) => i !== index))
 }
 
+/** 已在图表项里作为变量（散点图为 Y 变量）的 tagId，批量选择时置灰 */
+const echartItemTagIds = computed(
+  () => new Set(echartRows.value.map((row) => row.tagId).filter((id): id is string => Boolean(id))),
+)
+const echartAddSelection = ref<string[]>([])
+
+/**
+ * 批量添加变量：和历史趋势一样，一次勾选多个变量，每个变量各加一项。
+ * 去重 + 该图表自己的项数上限都在这里控制。散点图只填 Y 变量（tagId），X 变量仍逐行选。
+ * 新项的名称、数值、颜色与逐行选变量 / 「加一项」保持一致。
+ */
+function addEchartItems(tagIds: string[]) {
+  if (!widget.value || echartKind.value === 'gauge' || !tagIds.length) return
+  const kind = echartKind.value
+  const max = echartItemMax(kind)
+  const list = echartRows.value.map((item) => ({ ...item }))
+  const used = new Set(list.map((item) => item.tagId).filter((id): id is string => Boolean(id)))
+  let added = 0
+  let skipped = 0
+  for (const tagId of tagIds) {
+    if (!tagId || used.has(tagId) || list.length >= max) {
+      skipped += 1
+      continue
+    }
+    used.add(tagId)
+    const item = blankEchartItem(kind, list.length)
+    const next = tags.list.find((row) => row.meta.tagId === tagId)
+    const n = Number(next?.value?.value)
+    item.tagId = tagId
+    if (Number.isFinite(n)) item.value = n
+    if (kind === 'pie' || kind === 'category' || kind === 'multi') item.label = next?.meta.name ?? item.label
+    if (kind === 'pie' || kind === 'category' || kind === 'multi' || kind === 'graph') {
+      item.color = trendCurveColor(list.length)
+    }
+    list.push(item)
+    added += 1
+  }
+  echartAddSelection.value = []
+  if (!added) {
+    ElMessage.warning(list.length >= max ? '最多 ' + max + ' 项' : '这些变量已经在列表里')
+    return
+  }
+  writeEchartItems(list)
+  if (skipped) ElMessage.info('已添加 ' + added + ' 项；' + skipped + ' 项未加入（重复或超出 ' + max + ' 项上限）')
+}
+
 function seedEchartItems(): EchartItem[] {
   if (!widget.value) return []
   return (echartItems(widget.value.props) ?? echartRows.value).map(cleanEchartItem)
@@ -1183,6 +1229,25 @@ async function replaceImage(e: Event) {
                   </div>
                 </div>
                 <div class="curve-actions">
+                  <el-select
+                    v-model="echartAddSelection"
+                    class="w-add"
+                    multiple
+                    filterable
+                    collapse-tags
+                    collapse-tags-tooltip
+                    placeholder="批量添加变量"
+                    :disabled="echartRows.length >= echartItemMax(echartKind)"
+                    @change="(v: string[]) => addEchartItems(v)"
+                  >
+                    <el-option
+                      v-for="item in tags.list"
+                      :key="'batch' + item.meta.tagId"
+                      :label="formatTagOptionLabel(item.meta)"
+                      :value="item.meta.tagId"
+                      :disabled="echartItemTagIds.has(item.meta.tagId)"
+                    />
+                  </el-select>
                   <el-button :disabled="echartRows.length >= echartItemMax(echartKind)" @click="addEchartItem">加一项</el-button>
                 </div>
               </div>
