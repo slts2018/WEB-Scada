@@ -43,6 +43,13 @@ import {
   type Mcd4000VarRow,
 } from '@/shared/device/mcd4000VarTable'
 import { readImportFileText } from '@/shared/device/decodeImportText'
+import {
+  describeImportSaveError,
+  missingDeviceFieldsReason,
+  missingTagFieldsReason,
+  type ImportFailure,
+} from '@/shared/device/importFailureReason'
+import type { Mcd4000SkippedRow } from '@/shared/device/mcd4000VarTable'
 
 const props = defineProps<{
   modelValue: boolean
@@ -70,6 +77,24 @@ const mcdImportOpen = ref(false)
 const mcdImportDeviceId = ref('')
 const mcdImportRows = shallowRef<Mcd4000VarRow[]>([])
 const mcdImportSkipped = ref(0)
+const mcdImportSkippedRows = shallowRef<Mcd4000SkippedRow[]>([])
+/** 导入结果：有失败或跳过时列出每一条及其原因 */
+const importResultOpen = ref(false)
+const importResultTitle = ref('导入结果')
+const importResultSummary = ref('')
+const importFailures = ref<ImportFailure[]>([])
+
+function showImportResult(title: string, summary: string, failures: ImportFailure[]) {
+  if (!failures.length) {
+    ElMessage.success(summary)
+    return
+  }
+  ElMessage.warning(summary)
+  importResultTitle.value = title
+  importResultSummary.value = summary
+  importFailures.value = failures
+  importResultOpen.value = true
+}
 const mcdImportDevices = computed(() =>
   devices.items.filter((d) => d.protocol === 'mcd4000'),
 )
@@ -792,6 +817,7 @@ async function importFile(ev: Event) {
     }
     mcdImportRows.value = parsed.variables
     mcdImportSkipped.value = parsed.skipped.length
+    mcdImportSkippedRows.value = parsed.skipped
     mcdImportDeviceId.value =
       mcdImportDevices.value.find((d) => d.enabled)?.deviceId ||
       mcdImportDevices.value[0]?.deviceId ||
@@ -801,12 +827,23 @@ async function importFile(ev: Event) {
       ElMessage.warning(
         '已识别 ' + parsed.variables.length + ' 个变量，跳过 ' + parsed.skipped.length + ' 行（含无法识别的类型）',
       )
+      importResultTitle.value = 'MCD4000 变量表解析'
+      importResultSummary.value =
+        '已识别 ' + parsed.variables.length + ' 个变量，以下 ' + parsed.skipped.length + ' 行无法导入，已跳过'
+      importFailures.value = parsed.skipped.map((sk) => ({
+        kind: '行' as const,
+        id: '第 ' + sk.line + ' 行',
+        name: sk.raw,
+        reason: sk.reason,
+      }))
+      importResultOpen.value = true
     }
     return
   }
 
   let tagList: TagMeta[] = []
   let deviceList: DeviceMeta[] = []
+  const csvRejected: ImportFailure[] = []
 
   try {
     if (file.name.toLowerCase().endsWith('.csv')) {
@@ -818,12 +855,35 @@ async function importFile(ev: Event) {
       if (lines.length < 2) throw new Error('empty_csv')
       const header = parseCsvLine(lines[0]).map((h) => h.trim().toLowerCase())
       const idx = (name: string) => header.indexOf(name)
+      // 保留原始行号，便于指出是哪一行
+      const rawLines = text.replace(/^\uFEFF/, '').split(/\r?\n/)
+      const lineNoOf = (line: string, from: number) => {
+        for (let i = from; i < rawLines.length; i++) {
+          if ((rawLines[i] ?? '').trim() === line) return i + 1
+        }
+        return 0
+      }
+      let searchFrom = 1
       for (const line of lines.slice(1)) {
+        const lineNo = lineNoOf(line, searchFrom)
+        if (lineNo) searchFrom = lineNo
         const cells = parseCsvLine(line)
         const tagId = cells[idx('tagid')]?.trim()
         const name = cells[idx('name')]?.trim()
         const deviceId = cells[idx('deviceid')]?.trim()
-        if (!tagId || !name || !deviceId) continue
+        if (!tagId || !name || !deviceId) {
+          const miss: string[] = []
+          if (!tagId) miss.push('变量编号（tagId）')
+          if (!name) miss.push('名称（name）')
+          if (!deviceId) miss.push('设备编号（deviceId）')
+          csvRejected.push({
+            kind: '行',
+            id: lineNo ? '第 ' + lineNo + ' 行' : 'CSV 行',
+            name: name || tagId || '',
+            reason: '缺少' + miss.join('、') + '，未导入',
+          })
+          continue
+        }
         const dataType = (cells[idx('datatype')]?.trim() || 'float') as TagMeta['dataType']
         tagList.push({
           tagId,
@@ -854,32 +914,64 @@ async function importFile(ev: Event) {
   }
 
   if (!tagList.length && !deviceList.length) {
+    if (csvRejected.length) {
+      showImportResult(
+        '导入结果',
+        '导入完成：成功 0，失败 ' + csvRejected.length,
+        csvRejected,
+      )
+      return
+    }
     ElMessage.warning('文件中没有可导入项')
     return
   }
 
-  await applyImportedLists(tagList, deviceList)
+  await applyImportedLists(tagList, deviceList, csvRejected)
 }
 
-async function applyImportedLists(tagList: TagMeta[], deviceList: DeviceMeta[]) {
+async function applyImportedLists(
+  tagList: TagMeta[],
+  deviceList: DeviceMeta[],
+  rejected: ImportFailure[] = [],
+) {
   saving.value = true
   let ok = 0
-  let fail = 0
+  const failures: ImportFailure[] = [...rejected]
   try {
     for (const d of deviceList) {
-      if (!d.deviceId || !d.name) continue
+      const missing = missingDeviceFieldsReason(d ?? {})
+      if (missing) {
+        failures.push({
+          kind: '设备',
+          id: String(d?.deviceId ?? '').trim(),
+          name: String(d?.name ?? '').trim(),
+          reason: missing,
+        })
+        continue
+      }
       try {
         const existing = devices.getById(d.deviceId)
         if (existing) await devices.updateDevice(d.deviceId, d)
         else await devices.createDevice({ ...d, enabled: d.enabled !== false, protocol: d.protocol || 'mock' })
         ok += 1
-      } catch {
-        fail += 1
+      } catch (err) {
+        failures.push({
+          kind: '设备',
+          id: d.deviceId,
+          name: d.name,
+          reason: describeImportSaveError(err, { deviceId: d.deviceId }),
+        })
       }
     }
     for (const t of tagList) {
-      if (!t.tagId || !t.name || !t.dataType || !t.deviceId?.trim()) {
-        fail += 1
+      const missing = missingTagFieldsReason(t ?? {})
+      if (missing) {
+        failures.push({
+          kind: '变量',
+          id: String(t?.tagId ?? '').trim(),
+          name: String(t?.name ?? '').trim(),
+          reason: missing,
+        })
         continue
       }
       try {
@@ -887,12 +979,18 @@ async function applyImportedLists(tagList: TagMeta[], deviceList: DeviceMeta[]) 
         if (existing) await tags.updateTag(t.tagId, t)
         else await tags.createTag(t)
         ok += 1
-      } catch {
-        fail += 1
+      } catch (err) {
+        failures.push({
+          kind: '变量',
+          id: t.tagId,
+          name: t.name,
+          reason: describeImportSaveError(err, { deviceId: t.deviceId }),
+        })
       }
     }
     await refresh()
-    ElMessage[fail ? 'warning' : 'success']('导入完成：成功 ' + ok + '，失败 ' + fail)
+    const fail = failures.length
+    showImportResult('导入结果', '导入完成：成功 ' + ok + '，失败 ' + fail, failures)
   } finally {
     saving.value = false
   }
@@ -917,7 +1015,12 @@ async function confirmMcdImport() {
 
   saving.value = true
   let ok = 0
-  let fail = 0
+  const failures: ImportFailure[] = mcdImportSkippedRows.value.map((sk) => ({
+    kind: '行' as const,
+    id: '第 ' + sk.line + ' 行',
+    name: sk.raw,
+    reason: '解析时跳过：' + sk.reason,
+  }))
   try {
     const used = new Set(tags.metas.map((m) => m.tagId))
     const nextId = () => {
@@ -942,10 +1045,10 @@ async function confirmMcdImport() {
         deviceId,
         address: row.address,
       }
+      const existing = tags.metas.find(
+        (m) => m.deviceId === deviceId && m.name === row.name,
+      )
       try {
-        const existing = tags.metas.find(
-          (m) => m.deviceId === deviceId && m.name === row.name,
-        )
         if (existing) {
           await tags.updateTag(existing.tagId, {
             ...existing,
@@ -957,15 +1060,25 @@ async function confirmMcdImport() {
           await tags.createTag(payload)
         }
         ok += 1
-      } catch {
-        fail += 1
+      } catch (err) {
+        failures.push({
+          kind: '变量',
+          id: existing?.tagId ?? payload.tagId,
+          name: row.name,
+          reason: describeImportSaveError(err, { deviceId }),
+        })
       }
     }
     mcdImportOpen.value = false
     mcdImportRows.value = []
     await refresh()
+    const saveFail = failures.filter((f) => f.kind === '变量').length
     const skipNote = mcdImportSkipped.value ? ('，解析跳过 ' + mcdImportSkipped.value + ' 行') : ''
-    ElMessage[fail ? 'warning' : 'success']('MCD4000 变量导入完成：成功 ' + ok + '，失败 ' + fail + skipNote)
+    showImportResult(
+      'MCD4000 变量导入结果',
+      'MCD4000 变量导入完成：成功 ' + ok + '，失败 ' + saveFail + skipNote,
+      failures,
+    )
   } finally {
     saving.value = false
   }
@@ -2116,7 +2229,7 @@ async function removeAlarm(alarmId: string) {
       已识别 {{ mcdImportRows.length }} 个变量（不导入设备段）。请选择要挂接的「MCD4000（数据中台）」设备；
       地址将保存为 设备序号|变量名（Sensors|Fields）。
     </p>
-    <p v-if="mcdImportSkipped" class="hint">解析时跳过 {{ mcdImportSkipped }} 行（含无法识别的数据类型）。</p>
+    <p v-if="mcdImportSkipped" class="hint">解析时跳过 {{ mcdImportSkipped }} 行（含无法识别的数据类型），具体原因见解析结果列表。</p>
     <label class="wide" style="display: flex; flex-direction: column; gap: 6px; margin-top: 12px">
       <span>目标设备</span>
       <el-select v-model="mcdImportDeviceId" filterable placeholder="选择已有 MCD4000 设备" style="width: 100%">
@@ -2131,6 +2244,32 @@ async function removeAlarm(alarmId: string) {
     <template #footer>
       <el-button @click="mcdImportOpen = false">取消</el-button>
       <el-button type="primary" :loading="saving" @click="confirmMcdImport">导入</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog
+    v-model="importResultOpen"
+    :title="importResultTitle"
+    width="720px"
+    append-to-body
+    class="import-result-dialog"
+  >
+    <p class="import-result-summary">{{ importResultSummary }}</p>
+    <p class="hint">以下 {{ importFailures.length }} 条未成功导入，原因如下：</p>
+    <el-table :data="importFailures" size="small" max-height="380" border>
+      <el-table-column label="类型" width="70" prop="kind" />
+      <el-table-column label="编号 / 位置" min-width="170">
+        <template #default="{ row }">{{ row.id || '-' }}</template>
+      </el-table-column>
+      <el-table-column label="名称" min-width="150">
+        <template #default="{ row }">{{ row.name || '-' }}</template>
+      </el-table-column>
+      <el-table-column label="失败原因" min-width="260">
+        <template #default="{ row }">{{ row.reason }}</template>
+      </el-table-column>
+    </el-table>
+    <template #footer>
+      <el-button type="primary" @click="importResultOpen = false">知道了</el-button>
     </template>
   </el-dialog>
 </template>
