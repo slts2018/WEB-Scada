@@ -20,7 +20,7 @@ import HelpTip from '@/components/designer/HelpTip.vue'
 import TrendRangeControl from '@/components/runtime/TrendRangeControl.vue'
 import { TREND_INTERVALS, releaseTrendHistory, resolveEchartEnterRange } from '@/shared/runtime/trendHistoryQuery'
 import { clearCurveSamples } from '@/shared/runtime/trendSeries'
-import { exportTrendWidgetImage, measureTextFrame } from '@/shared/konva/widgetNodes'
+import { measureTextFrame } from '@/shared/konva/widgetNodes'
 import { useProjectStore } from '@/stores/project'
 import { useTagStore } from '@/stores/tag'
 import { echartPresetLabel } from '@/shared/echart/catalog'
@@ -213,13 +213,6 @@ function setTrendCurveTag(prevTagId: string, nextTagId: string) {
       curve.tagId === prevTagId ? { ...curve, tagId: nextTagId, series: undefined } : curve,
     ),
   )
-}
-
-/** 设计端把当前趋势图元导出成 PNG（等价于运行端右上角那个"导出"按钮） */
-function exportTrendPng() {
-  const current = widget.value
-  if (!current) return
-  exportTrendWidgetImage(current)
 }
 
 function removeTrendCurve(tagId: string) {
@@ -874,7 +867,6 @@ async function replaceImage(e: Event) {
                   <el-button :disabled="trendCurveList.length >= TREND_MAX_CURVES" @click="addTrendCurve">
                     加一行
                   </el-button>
-                  <el-button @click="exportTrendPng">导出图片</el-button>
                 </div>
               </div>
             </section>
