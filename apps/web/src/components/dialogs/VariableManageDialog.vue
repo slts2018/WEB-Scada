@@ -127,7 +127,7 @@ const sim = reactive({
 const io = reactive({
   onText: '',
   offText: '',
-  scanPeriodMs: 50,
+  scanPeriodMs: 1000,
   pushEnabled: false,
   pushPeriodMs: 1000,
   archive: 'legacy' as 'legacy' | 'off' | 'change' | 'interval',
@@ -403,7 +403,8 @@ function clampMs(value: number, min = 200, fallback = 1000) {
 function loadIoForm(meta?: TagMeta | null) {
   io.onText = meta?.onText ?? ''
   io.offText = meta?.offText ?? ''
-  io.scanPeriodMs = meta?.scanPeriodMs ?? 50
+  // 新建默认 1 秒；编辑已有变量时，空的扫描周期仍按采集运行缺省显示 50 毫秒。
+  io.scanPeriodMs = meta == null ? 1000 : (meta.scanPeriodMs ?? 50)
   io.pushEnabled = meta?.pushEnabled === true
   io.pushPeriodMs = meta?.pushPeriodMs ?? 1000
   const history = meta?.history
