@@ -820,7 +820,7 @@ public class ModbusPollService {
       if (!tags.isEmpty()) {
         List<TagMeta> due = collectDue(tags, now);
         for (TagMeta meta : due) {
-          markBad(meta);
+          markBad(meta, now);
         }
         if (!due.isEmpty()) {
           commsLog.rememberReason(deviceId, "设备冷却中");
@@ -869,7 +869,7 @@ public class ModbusPollService {
           if ("Bad".equals(r.quality())) {
             fail++;
             lastErr = "no reply";
-            markBad(meta);
+            markBad(meta, now);
             acqLog.warn(
                 log,
                 "read:" + meta.tagId(),
@@ -881,7 +881,7 @@ public class ModbusPollService {
             continue;
           }
           Object v = coerce(meta.dataType(), r.value());
-          runtime.setTagValue(meta.tagId(), v, r.quality());
+          runtime.setTagValue(meta.tagId(), v, r.quality(), now);
           ok++;
           if (trace && log.isDebugEnabled()) {
             log.debug(
@@ -895,7 +895,7 @@ public class ModbusPollService {
           fail++;
           lastErr = shortMsg(ex);
           needReset = true;
-          markBad(meta);
+          markBad(meta, now);
           acqLog.warn(
               log,
               "read:" + meta.tagId(),
@@ -911,7 +911,7 @@ public class ModbusPollService {
       lastErr = shortMsg(ex);
       for (TagMeta meta : due) {
         fail++;
-        markBad(meta);
+        markBad(meta, now);
         acqLog.warn(
             log,
             "read:" + meta.tagId(),

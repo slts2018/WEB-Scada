@@ -662,17 +662,18 @@ public class TagRuntimeService {
       if (next == null || Objects.equals(next, cur.value())) {
         // 停用后品质为 Bad：值未变时也要回到 Good，以便通讯日志记到恢复
         if (cur.quality() != null && !"Good".equals(cur.quality())) {
-          setTagValue(meta.tagId(), cur.value(), "Good");
+          setTagValue(meta.tagId(), cur.value(), "Good", nowMs);
         }
         continue;
       }
       if (cur.quality() != null && !"Good".equals(cur.quality())) {
-        setTagValue(meta.tagId(), next, "Good");
+        setTagValue(meta.tagId(), next, "Good", nowMs);
         TagValue v = values.get(meta.tagId());
         if (v != null) changed.add(v);
         continue;
       }
-      TagValue v = now(meta.tagId(), next, "Good");
+      // 同一 tick、同一扫描周期槽位共用 nowMs，避免模拟点历史毫秒错开。
+      TagValue v = new TagValue(meta.tagId(), next, "Good", nowMs);
       values.put(meta.tagId(), v);
       noteAlarm(meta, v);
       offerPush(meta, v, changed);

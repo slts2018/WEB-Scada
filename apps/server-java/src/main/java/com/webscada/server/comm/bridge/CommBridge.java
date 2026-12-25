@@ -119,12 +119,14 @@ public class CommBridge {
       batch = new ArrayList<>(queue);
       queue.clear();
     }
+    long now = System.currentTimeMillis();
     for (Pending item : batch) {
       forwarded++;
       if (useSourceTimestamp && item.sourceTs != null) {
         runtime.setTagValue(item.tagId, item.value, item.quality, item.sourceTs);
       } else {
-        runtime.setTagValue(item.tagId, item.value, item.quality);
+        // 同一排空批次共用毫秒；有源时间戳时仍用现场时间。
+        runtime.setTagValue(item.tagId, item.value, item.quality, now);
       }
     }
   }
