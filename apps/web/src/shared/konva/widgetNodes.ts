@@ -448,13 +448,16 @@ export function buildTrendSpec(opts: {
   // 位图路径：不画它们，Konva 图例自己负责置灰。
   const plotted = native ? curves : curves.filter((curve) => !hidden.has(curve.tagId))
   const legendOff = native
-    ? curves.filter((curve) => hidden.has(curve.tagId)).map((curve) => curve.label || curve.tagId)
+    ? curves.filter((curve) => hidden.has(curve.tagId)).map((curve) => curve.tagId)
     : undefined
   // 注意：配了曲线（curves 非空）就不许再回退 props.series 的示例数据 ——
   // 即使全部被图例点掉，也只画空轴；把占位数据混进来会让人以为那条线是别的变量。
   const series: TrendChartSeries[] = curves.length
     ? plotted.map((curve, i) => ({
-        name: curve.label || curve.tagId,
+        // 系列名用变量标识（同一图里唯一）：图例点击显隐按系列名匹配，
+        // 两条曲线的变量名或自定义图例名相同时不会互相牵连。显示文字走 displayName。
+        name: curve.tagId,
+        displayName: curve.label || curve.tagId,
         // 颜色按"在完整曲线列表里的序号"取：切换显隐后颜色不会跳
         color: curve.color || trendCurveColor(Math.max(0, curves.findIndex((c) => c.tagId === curve.tagId)) || i),
         points: (
@@ -647,11 +650,32 @@ function historyAlarmBandsOf(widget: Widget2D, curves: TrendCurve[]): Array<{ fr
     : undefined
 }
 
-/** 曲线读数跟变量走：单位和小数位不看图元上旧的那一份。 */
+/** 变量表里的变量名；没有或为空返回 ''。 */
+function tagNameOf(tagId: string): string {
+  if (!tagId) return ''
+  try {
+    const meta = useTagStore().metas.find((item) => item.tagId === tagId)
+    return typeof meta?.name === 'string' ? meta.name.trim() : ''
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 图例 / 读数里给人看的名字：
+ * 用户在「图例名」里填了 → 用用户填的；没填 → 用变量表里的变量名；变量名也找不到 → 用变量标识。
+ */
+function curveDisplayName(curve: Pick<TrendCurve, 'tagId' | 'label'>): string {
+  const custom = typeof curve.label === 'string' ? curve.label.trim() : ''
+  if (custom) return custom
+  return tagNameOf(curve.tagId) || curve.tagId
+}
+
+/** 曲线读数跟变量走：单位和小数位不看图元上旧的那一份。图例名没填时补上变量名。 */
 function withTagDisplay(curves: TrendCurve[]): TrendCurve[] {
   return curves.map((curve) => {
     const format = tagDisplayFormat(curve.tagId)
-    return { ...curve, unit: format.unit, decimals: format.decimals }
+    return { ...curve, label: curveDisplayName(curve), unit: format.unit, decimals: format.decimals }
   })
 }
 
@@ -877,7 +901,7 @@ function trendShapeKey(widget: Widget2D): string {
     trendCurves(widget.props)
       .map(
         (curve) =>
-          `${curve.tagId}|${curve.label ?? ''}|${curve.color ?? ''}|${tagDisplayFormat(curve.tagId).unit ?? ''}|${tagDisplayFormat(curve.tagId).decimals ?? ''}`,
+          `${curve.tagId}|${curve.label ?? ''}|${tagNameOf(curve.tagId)}|${curve.color ?? ''}|${tagDisplayFormat(curve.tagId).unit ?? ''}|${tagDisplayFormat(curve.tagId).decimals ?? ''}`,
       )
       .join(','),
     [...hiddenCurveIds(widget)].sort().join(','),

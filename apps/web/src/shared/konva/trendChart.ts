@@ -36,6 +36,8 @@ use([
 
 export interface TrendChartSeries {
   name: string
+  /** 图例 / 悬停读数里显示的文字；缺省用 name */
+  displayName?: string
   color: string
   /** 采样值；null = 该时刻没数据（ECharts 会断开线） */
   points: Array<number | null>
@@ -136,7 +138,7 @@ export interface TrendChartLayout {
 
 /** 按字号和可用宽度估 ECharts 图例会占几行（它自己会换行，得先留出空间） */
 function estimateLegendRows(spec: TrendChartSpec, font: number, usableWidth: number): number {
-  const widths = spec.series.map((item) => item.name.length * font * 0.62 + font * 3.2)
+  const widths = spec.series.map((item) => (item.displayName || item.name).length * font * 0.62 + font * 3.2)
   if (!widths.length) return 0
   let rows = 1
   let x = 0
@@ -419,6 +421,8 @@ export function buildTrendChartOption(spec: TrendChartSpec): Record<string, unkn
           itemWidth: Math.round(tickFont * 1.1),
           itemHeight: Math.round(tickFont * 0.5),
           textStyle: { color: axisColor, fontSize: tickFont },
+          // 系列名是变量标识，图例上显示变量名 / 用户填的图例名
+          formatter: (name: string) => spec.series.find((item) => item.name === name)?.displayName || name,
           inactiveColor: 'rgba(148,163,184,0.35)',
           // 只列真实曲线：坏质量段的红色覆盖序列不进图例
           data: spec.series.map((item) => item.name),
@@ -459,7 +463,7 @@ export function buildTrendChartOption(spec: TrendChartSpec): Record<string, unkn
               { unit: meta?.unit, decimals: meta?.decimals },
             )
             // 变量名补空格对齐（rich 的 width 不总是被尊重，补空格最稳）
-            const name = String(item.seriesName ?? '')
+            const name = meta?.displayName || String(item.seriesName ?? '')
             const padded = name.length < 14 ? name.padEnd(14) : name
             return `${(item.marker as string) ?? ''}{name|${padded}}{value|${text}}`
           })

@@ -159,7 +159,7 @@ export function createKonvaStage(
       const widget = options.resolveWidget?.(widgetId)
       if (!widget) return
       const hiddenTags = trendCurves(widget.props)
-        .filter((curve) => hiddenNames.includes(curve.label || curve.tagId))
+        .filter((curve) => hiddenNames.includes(curve.tagId))
         .map((curve) => curve.tagId)
       setHiddenCurves(widget, hiddenTags)
       const node = widgetLayer.findOne('#' + widgetId) as Konva.Group | null

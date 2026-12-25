@@ -149,7 +149,7 @@ export function createRuntimeStage(
       if (!widget) return
       // 图例用的是显示名，这里换算回 tagId
       const hiddenTags = trendCurves(widget.props)
-        .filter((curve) => hiddenNames.includes(curve.label || curve.tagId))
+        .filter((curve) => hiddenNames.includes(curve.tagId))
         .map((curve) => curve.tagId)
       setHiddenCurves(widget, hiddenTags)
       // 原生 ECharts 已经完成显隐。这里只写本地覆盖并重画 Konva 位图路径。
