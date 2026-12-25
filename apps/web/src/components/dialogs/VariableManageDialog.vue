@@ -42,6 +42,7 @@ import {
   parseMcd4000VarTable,
   type Mcd4000VarRow,
 } from '@/shared/device/mcd4000VarTable'
+import { readImportFileText } from '@/shared/device/decodeImportText'
 
 const props = defineProps<{
   modelValue: boolean
@@ -767,7 +768,8 @@ async function importFile(ev: Event) {
   input.value = ''
   if (!file) return
 
-  const text = await file.text()
+  // 按字节识别 UTF-8（含 BOM）与 GBK/GB18030，避免 GBK 的 CSV 中文变成乱码
+  const text = await readImportFileText(file)
 
   // MCD4000 导出表：内容识别优先于扩展名
   if (isMcd4000VarTableText(text)) {
