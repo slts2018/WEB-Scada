@@ -74,4 +74,21 @@ class ModbusPollPlannerTest {
     long[] dues = {now - 5 * MS, now + 2 * MS};
     assertEquals(0L, ModbusPollPlanner.alignmentWaitNs(now, dues));
   }
+
+  @Test
+  void syncDueNsTakesEarliest() {
+    long[] dues = {300L, 100L, 200L};
+    assertEquals(100L, ModbusPollPlanner.syncDueNs(dues));
+    assertEquals(0L, ModbusPollPlanner.syncDueNs(new long[] {}));
+  }
+
+  @Test
+  void sharedNextBeatMatchesNextBeat() {
+    long MS = 1_000_000L;
+    long due = 100 * MS;
+    long period = 50 * MS;
+    assertEquals(
+        ModbusPollPlanner.nextBeat(due, period, due + 10 * MS),
+        ModbusPollPlanner.sharedNextBeat(due, period, due + 10 * MS));
+  }
 }

@@ -33,7 +33,7 @@ import org.springframework.stereotype.Service;
  * 按每个变量自己的扫描周期读 Modbus 点，写入 Tag 运行时。
  *
  * <p>默认：独立节拍调度（每个变量 {@code nextDue += scanPeriodMs}），采集组互斥，
- * 同一设备的请求在通信层串行排队。调度线程不做设备 IO。
+ * 同一设备+同一扫描周期整组共拍采集（历史同一毫秒）。同一设备的请求在通信层串行排队。调度线程不做设备 IO。
  * {@code legacy}：全局 {@code fixedDelay=50} + 每设备单线程（回滚）。
  */
 @Service
@@ -298,6 +298,24 @@ public class ModbusPollService {
     }
     beats.keySet().removeIf(id -> !liveTags.contains(id));
 
+    // 名册刷新后把同组 nextDue 收到同一相位，防止后加入的变量永久错开毫秒。
+    Map<String, List<TagBeat>> groups = new HashMap<>();
+    for (TagBeat beat : beats.values()) {
+      groups.computeIfAbsent(beat.groupKey(), k -> new ArrayList<>()).add(beat);
+    }
+    for (List<TagBeat> members : groups.values()) {
+      if (members.size() <= 1) continue;
+      long[] dues = new long[members.size()];
+      for (int i = 0; i < members.size(); i++) dues[i] = members.get(i).nextDueNs();
+      long synced = ModbusPollPlanner.syncDueNs(dues);
+      for (TagBeat b : members) {
+        if (b.nextDueNs() == synced) continue;
+        beats.put(
+            b.tagId(),
+            new TagBeat(b.tagId(), b.deviceId(), b.periodMs(), synced, b.meta()));
+      }
+    }
+
     for (String deviceId : liveIds) {
       List<TagMeta> tags = byDevice.getOrDefault(deviceId, List.of());
       if (tags.isEmpty()) {
@@ -367,29 +385,28 @@ public class ModbusPollService {
         continue;
       }
 
-      List<TagBeat> dueBeats = new ArrayList<>();
+      // 同组只要有人到期（对齐等待已结束），整组一起采，避免相位漂开后分轮、历史毫秒不一致。
       long scheduledMin = Long.MAX_VALUE;
       for (TagBeat b : members) {
         if (!ModbusPollPlanner.isDue(b.nextDueNs(), nowNs)) continue;
-        dueBeats.add(b);
         if (b.nextDueNs() < scheduledMin) scheduledMin = b.nextDueNs();
       }
-      if (dueBeats.isEmpty()) continue;
+      if (scheduledMin == Long.MAX_VALUE) continue;
 
       AtomicBoolean lock = groupLocks.computeIfAbsent(key, k -> new AtomicBoolean(false));
       if (!lock.compareAndSet(false, true)) {
         continue;
       }
 
-      List<TagMeta> dueMetas = new ArrayList<>(dueBeats.size());
-      int periodMs = dueBeats.get(0).periodMs();
-      String deviceId = dueBeats.get(0).deviceId();
-      for (TagBeat b : dueBeats) {
+      List<TagMeta> dueMetas = new ArrayList<>(members.size());
+      int periodMs = members.get(0).periodMs();
+      String deviceId = members.get(0).deviceId();
+      long next = ModbusPollPlanner.sharedNextBeat(scheduledMin, ModbusPollPlanner.periodNs(periodMs), nowNs);
+      for (TagBeat b : members) {
         dueMetas.add(b.meta());
-        long next = ModbusPollPlanner.nextBeat(b.nextDueNs(), b.periodNs(), nowNs);
         beats.put(b.tagId(), new TagBeat(b.tagId(), b.deviceId(), b.periodMs(), next, b.meta()));
-        if (next < earliest) earliest = next;
       }
+      if (next < earliest) earliest = next;
       long schedDelayNs = Math.max(0L, nowNs - scheduledMin);
       DeviceMeta dev = enabledDevs.get(deviceId);
       List<TagMeta> snapshot = List.copyOf(dueMetas);

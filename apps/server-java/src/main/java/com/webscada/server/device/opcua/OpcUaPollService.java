@@ -148,18 +148,34 @@ public class OpcUaPollService {
           // 无采集点：只做连通探测（读空点集前先连上）
           io.ping(dev);
         } else {
+          // 同一扫描周期整组到期一起采，写入共用 now。
+          Map<Integer, List<TagMeta>> byPeriod = new HashMap<>();
           for (TagMeta meta : tags) {
-            if (!scanDue(meta.tagId(), scanPeriod(meta), now)) continue;
-            due.add(meta);
-            lastScanAt.put(meta.tagId(), now);
+            byPeriod.computeIfAbsent(scanPeriod(meta), k -> new ArrayList<>()).add(meta);
+          }
+          for (Map.Entry<Integer, List<TagMeta>> pe : byPeriod.entrySet()) {
+            int period = pe.getKey();
+            List<TagMeta> group = pe.getValue();
+            boolean anyDue = false;
+            for (TagMeta meta : group) {
+              if (scanDue(meta.tagId(), period, now)) {
+                anyDue = true;
+                break;
+              }
+            }
+            if (!anyDue) continue;
+            for (TagMeta meta : group) {
+              due.add(meta);
+              lastScanAt.put(meta.tagId(), now);
+            }
           }
           if (due.isEmpty()) continue;
           List<OpcUaTagIo.ReadOkTagged> values = io.readAll(dev, due);
           for (OpcUaTagIo.ReadOkTagged row : values) {
             if ("Bad".equals(row.quality()) || "Offline".equals(row.quality())) {
-              markOne(row.meta(), row.quality());
+              markOne(row.meta(), row.quality(), now);
             } else {
-              runtime.setTagValue(row.meta().tagId(), row.value(), row.quality());
+              runtime.setTagValue(row.meta().tagId(), row.value(), row.quality(), now);
             }
           }
         }
@@ -207,9 +223,13 @@ public class OpcUaPollService {
   }
 
   private void markOne(TagMeta meta, String quality) {
+    markOne(meta, quality, System.currentTimeMillis());
+  }
+
+  private void markOne(TagMeta meta, String quality, long timestamp) {
     TagValue cur = runtime.getTagValue(meta.tagId());
     Object v = cur != null ? cur.value() : fallback(meta.dataType());
-    runtime.setTagValue(meta.tagId(), v, quality);
+    runtime.setTagValue(meta.tagId(), v, quality, timestamp);
   }
 
   private static Object fallback(String dataType) {

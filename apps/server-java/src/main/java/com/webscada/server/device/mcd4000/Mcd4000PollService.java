@@ -156,10 +156,26 @@ public class Mcd4000PollService {
           lastScanAt.put("ping:" + dev.deviceId(), now);
           cli.reachable(ch.baseUrl());
         } else {
+          // 同一扫描周期的点同一轮到期则整组采，写入共用 now，避免历史毫秒错开。
+          Map<Integer, List<BoundTag>> byPeriod = new HashMap<>();
           for (BoundTag bt : tags) {
-            if (!scanDue(bt.meta.tagId(), scanPeriod(bt.meta), now)) continue;
-            due.add(bt);
-            lastScanAt.put(bt.meta.tagId(), now);
+            byPeriod.computeIfAbsent(scanPeriod(bt.meta), k -> new ArrayList<>()).add(bt);
+          }
+          for (Map.Entry<Integer, List<BoundTag>> pe : byPeriod.entrySet()) {
+            int period = pe.getKey();
+            List<BoundTag> group = pe.getValue();
+            boolean anyDue = false;
+            for (BoundTag bt : group) {
+              if (scanDue(bt.meta.tagId(), period, now)) {
+                anyDue = true;
+                break;
+              }
+            }
+            if (!anyDue) continue;
+            for (BoundTag bt : group) {
+              due.add(bt);
+              lastScanAt.put(bt.meta.tagId(), now);
+            }
           }
           if (due.isEmpty()) continue;
           List<Mcd4000Channel.TagAddr> addrs = due.stream().map(BoundTag::addr).toList();
@@ -169,14 +185,14 @@ public class Mcd4000PollService {
             Mcd4000Client.Point point =
                 latest.get(Mcd4000Client.key(bt.addr.sensor(), bt.addr.field()));
             if (point == null || point.value() == null) {
-              markOne(bt, "Bad");
+              markOne(bt, "Bad", now);
               continue;
             }
             Object normalized = coerce(bt.meta.dataType(), point.value());
             if (normalized == COERCE_FAIL) {
-              runtime.setTagValue(bt.meta.tagId(), String.valueOf(point.value()), "Bad");
+              runtime.setTagValue(bt.meta.tagId(), String.valueOf(point.value()), "Bad", now);
             } else {
-              runtime.setTagValue(bt.meta.tagId(), normalized, point.quality());
+              runtime.setTagValue(bt.meta.tagId(), normalized, point.quality(), now);
             }
           }
         }
@@ -221,9 +237,13 @@ public class Mcd4000PollService {
   }
 
   private void markOne(BoundTag bt, String quality) {
+    markOne(bt, quality, System.currentTimeMillis());
+  }
+
+  private void markOne(BoundTag bt, String quality, long timestamp) {
     TagValue cur = runtime.getTagValue(bt.meta.tagId());
     Object v = cur != null ? cur.value() : fallback(bt.meta.dataType());
-    runtime.setTagValue(bt.meta.tagId(), v, quality);
+    runtime.setTagValue(bt.meta.tagId(), v, quality, timestamp);
   }
 
   private static final Object COERCE_FAIL = new Object();

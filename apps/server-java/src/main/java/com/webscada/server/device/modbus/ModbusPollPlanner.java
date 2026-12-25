@@ -4,10 +4,10 @@ package com.webscada.server.device.modbus;
  * Modbus 采集节拍与到期合并规则（纯计算，无 IO）。
  *
  * <ul>
- *   <li>每个变量按自己的 {@code scanPeriodMs} 独立到期。
+ *   <li>采集组 = 同一设备 + 同一扫描周期；组内共用同一节拍，每一轮写入历史使用同一个毫秒。
  *   <li>{@code nextDue += period}；已超期则跳过错过的节拍，排到下一个未来时刻，不追赶、不按结束时间排程。
- *   <li>采集组 = 同一设备 + 同一扫描周期；不同周期（如 50ms 与 70ms）不能分到一组、也不能合并采集。
- *   <li>对齐窗口只用于已到期附近几乎同时到期的同组变量（默认 3ms），不会提前采集未到期点。
+ *   <li>不同周期（如 50ms 与 70ms）不能分到一组、也不能合并采集。
+ *   <li>对齐窗口用于组内已到期附近几乎同时到期的成员（默认 3ms）；一旦开工则整组一起采，避免相位漂开后分轮写入不同毫秒。
  * </ul>
  */
 final class ModbusPollPlanner {
@@ -77,5 +77,22 @@ final class ModbusPollPlanner {
     // 已迟到超过对齐窗口时不再拖延，避免把调度误差再放大。
     if (nowNs - earliestDue > alignNs) return 0L;
     return wait;
+  }
+
+  /**
+   * 同组下一拍：所有成员从同一 {@code scheduledDueNs} 起算，保持相位锁定。
+   */
+  static long sharedNextBeat(long scheduledDueNs, long periodNs, long nowNs) {
+    return nextBeat(scheduledDueNs, periodNs, nowNs);
+  }
+
+  /** 同组相位对齐：全部收到同一 {@code nextDueNs}。 */
+  static long syncDueNs(long[] duesNs) {
+    if (duesNs == null || duesNs.length == 0) return 0L;
+    long min = Long.MAX_VALUE;
+    for (long d : duesNs) {
+      if (d < min) min = d;
+    }
+    return min;
   }
 }
