@@ -377,6 +377,8 @@ function ensureWidget(widgetId: string, preset = '-1h'): WidgetHistory {
 }
 
 function effectiveInterval(w: WidgetHistory): string {
+  // 回放期间历史趋势一律按原始点查询和显示；不改写保存的间隔，退出回放后自然恢复
+  if (playbackTrendAt != null) return 'raw'
   const id = w.runtimeInterval ?? w.propInterval ?? 'auto'
   return TREND_INTERVAL_IDS.has(id) ? id : 'auto'
 }
@@ -436,6 +438,73 @@ function scheduleFlush(): void {
   })
 }
 
+type HistoryBatch = Awaited<ReturnType<typeof apiQueryTagHistory>>
+
+/** 服务端原始点每条曲线最多返回 5000 个（tail 取末尾），留一点余量判断是否被截断 */
+const PLAYBACK_RAW_SERVER_CAP = 5000
+const PLAYBACK_RAW_CHUNK_MS = 60_000
+
+/**
+ * 回放：把回放开始~结束的原始点全部取回。
+ * 按时间分段查，每段若某条曲线达到服务端上限（说明只剩末尾一段）就对半再分，直到不再被截断。
+ */
+async function queryPlaybackRawFull(
+  tagIds: string[],
+  from: number,
+  to: number,
+  signal: AbortSignal,
+): Promise<HistoryBatch> {
+  const merged = new Map<string, Map<number, NonNullable<HistoryBatch['series']>[number]['points'][number]>>()
+  let meta: HistoryBatch | null = null
+  const fetchRange = async (a: number, b: number, depth: number): Promise<void> => {
+    const res = await apiQueryTagHistory({
+      tagIds,
+      start: new Date(a).toISOString(),
+      stop: new Date(b).toISOString(),
+      maxPoints: PLAYBACK_RAW_SERVER_CAP,
+      agg: 'none',
+      signal,
+    })
+    if (!meta) meta = res
+    let truncated = false
+    for (const item of res.series ?? []) {
+      if ((item.points?.length ?? 0) >= PLAYBACK_RAW_SERVER_CAP - 1) truncated = true
+    }
+    if (truncated && b - a > 1000 && depth < 12) {
+      const mid = Math.floor((a + b) / 2)
+      await fetchRange(a, mid, depth + 1)
+      await fetchRange(mid, b, depth + 1)
+      return
+    }
+    for (const item of res.series ?? []) {
+      let bucket = merged.get(item.tagId)
+      if (!bucket) {
+        bucket = new Map()
+        merged.set(item.tagId, bucket)
+      }
+      for (const pt of item.points ?? []) {
+        const t = Date.parse(String(pt.time))
+        if (Number.isFinite(t)) bucket.set(t, pt)
+      }
+    }
+  }
+  const start = Math.round(from)
+  const end = Math.round(to)
+  for (let a = start; a < end; a += PLAYBACK_RAW_CHUNK_MS) {
+    const b = Math.min(end, a + PLAYBACK_RAW_CHUNK_MS)
+    // 段与段首尾相接：下一段从上一段结束时刻开始，重复点按时间去重
+    await fetchRange(a, b === end ? end + 1 : b, 0)
+  }
+  const base = (meta ?? { series: [] }) as unknown as HistoryBatch
+  return {
+    ...base,
+    series: [...merged.entries()].map(([tagId, pts]) => ({
+      tagId,
+      points: [...pts.entries()].sort((x, y) => x[0] - y[0]).map(([, pt]) => pt),
+    })) as HistoryBatch['series'],
+  }
+}
+
 async function loadWidget(w: WidgetHistory, force: boolean): Promise<void> {
   if (!w.tagIds.length) return
   w.dirty = false
@@ -472,18 +541,25 @@ async function loadWidget(w: WidgetHistory, force: boolean): Promise<void> {
     follow: w.follow,
   }
   emitLoaded()
-  const timer = setTimeout(() => ctrl.abort(new DOMException('trend history timeout', 'TimeoutError')), 25_000)
+  const playbackRaw = playbackTrendAt != null && agg === 'none'
+  // 回放整段原始点可能要分多段查，允许更长的加载时间
+  const timer = setTimeout(
+    () => ctrl.abort(new DOMException('trend history timeout', 'TimeoutError')),
+    playbackRaw ? 180_000 : 25_000,
+  )
   const started = Date.now()
   try {
-    const res = await apiQueryTagHistory({
-      tagIds: w.tagIds,
-      start: new Date(win.from).toISOString(),
-      stop: new Date(win.to).toISOString(),
-      maxPoints,
-      agg,
-      window,
-      signal: ctrl.signal,
-    })
+    const res = playbackRaw
+      ? await queryPlaybackRawFull(w.tagIds, win.from, win.to, ctrl.signal)
+      : await apiQueryTagHistory({
+          tagIds: w.tagIds,
+          start: new Date(win.from).toISOString(),
+          stop: new Date(win.to).toISOString(),
+          maxPoints,
+          agg,
+          window,
+          signal: ctrl.signal,
+        })
     if (w.generation !== gen) return
     const emptyTags: string[] = []
     const next = new Map<string, CurveHistory>()
