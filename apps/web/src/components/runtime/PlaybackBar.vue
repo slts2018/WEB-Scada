@@ -584,13 +584,19 @@ watch(
 .range-row .query-btn {
   flex: none;
 }
+/* 回放边框：四边各一条从画面边缘向内逐渐变淡的渐变带，按悬浮球同样的 2.4s 周期明暗变化 */
 .playback-frame {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  border: 2px solid rgba(56, 189, 248, 0.9);
   box-sizing: border-box;
   z-index: 99979;
+  background:
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.95), rgba(56, 189, 248, 0)) top / 100% 36px no-repeat,
+    linear-gradient(to top, rgba(56, 189, 248, 0.95), rgba(56, 189, 248, 0)) bottom / 100% 36px no-repeat,
+    linear-gradient(to right, rgba(56, 189, 248, 0.95), rgba(56, 189, 248, 0)) left / 36px 100% no-repeat,
+    linear-gradient(to left, rgba(56, 189, 248, 0.95), rgba(56, 189, 248, 0)) right / 36px 100% no-repeat;
+  animation: playback-ball-blink 2.4s ease-in-out infinite;
 }
 .playback-ball {
   animation: playback-ball-blink 2.4s ease-in-out infinite;
