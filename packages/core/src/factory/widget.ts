@@ -9,6 +9,8 @@ export type BuiltinWidgetType =
   | 'polygon'
   | 'text'
   | 'button'
+  | 'playback'
+  | 'log'
   | 'image'
   | 'value'
   | 'switch'
@@ -67,6 +69,8 @@ export const BUILTIN_WIDGETS: WidgetPaletteItem[] = [
   { type: 'alarm', label: '实时报警', description: '实时报警列表', group: 'data' },
   { type: 'value', label: '数值', description: '过程值显示', group: 'data' },
   { type: 'switch', label: '开关', description: '开关/切换', group: 'data' },
+  { type: 'playback', label: '回放', description: '回放按钮：运行时点击展开历史回放面板', group: 'data' },
+  { type: 'log', label: '日志', description: '日志按钮：运行时点击打开日志管理', group: 'data' },
   { type: 'gauge', label: '仪表', description: '半圆/圆形仪表盘', group: 'data' },
   { type: 'image', label: '图片', description: '图片/SVG 资源', group: 'media' },
   { type: 'scene3d', label: '三维画面', description: '嵌入已制作的三维页面', group: 'media' },
@@ -140,6 +144,34 @@ const DEFAULTS: Record<BuiltinWidgetType, WidgetDefaults> = {
       textColor: '#ffffff',
     },
     props: { text: '按钮' },
+  },
+  playback: {
+    name: '回放',
+    transform: { x: 100, y: 100, width: 120, height: 40, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: {
+      fill: '#2563eb',
+      stroke: '#93c5fd',
+      strokeWidth: 1,
+      opacity: 1,
+      cornerRadius: 6,
+      fontSize: 14,
+      textColor: '#ffffff',
+    },
+    props: { text: '回放' },
+  },
+  log: {
+    name: '日志',
+    transform: { x: 100, y: 160, width: 120, height: 40, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: {
+      fill: '#2563eb',
+      stroke: '#93c5fd',
+      strokeWidth: 1,
+      opacity: 1,
+      cornerRadius: 6,
+      fontSize: 14,
+      textColor: '#ffffff',
+    },
+    props: { text: '日志' },
   },
   value: {
     name: '数值',

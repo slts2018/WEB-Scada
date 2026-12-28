@@ -1335,7 +1335,9 @@ function buildShape(widget: Widget2D): Konva.Shape | Konva.Group {
       )
       return g
     }
-    case 'button': {
+    case 'button':
+    case 'playback':
+    case 'log': {
       const g = new Konva.Group({ name: 'shape' })
       g.add(
         new Konva.Rect({
@@ -1352,7 +1354,9 @@ function buildShape(widget: Widget2D): Konva.Shape | Konva.Group {
         new Konva.Text({
           width,
           height,
-          text: String(widget.props.text ?? '按钮'),
+          text: String(
+            widget.props.text ?? (widget.type === 'playback' ? '回放' : widget.type === 'log' ? '日志' : '按钮'),
+          ),
           fill: str(style, 'textColor', '#ffffff'),
           fontSize: num(style, 'fontSize', 14),
           align: 'center',

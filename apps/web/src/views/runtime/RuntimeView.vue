@@ -22,9 +22,6 @@ const project = useProjectStore()
 const tags = useTagStore()
 const log = useOutputLogStore()
 
-function openLogManager() {
-  window.open('/logs', 'scada-logs')
-}
 
 
 const ready = ref(false)
@@ -338,7 +335,6 @@ watch(
         {{ tags.realtimeOfflineMessage }}
       </div>
       <PlaybackBar />
-      <button type="button" class="runtime-log-entry" title="日志管理" @click="openLogManager">日志</button>
     </template>
   </div>
 </template>
@@ -375,26 +371,6 @@ watch(
   height: 100%;
   color: var(--scada-muted, #9aa3b2);
   font-size: 14px;
-}
-
-.runtime-log-entry {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  z-index: 99990;
-  padding: 4px 10px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.72);
-  color: #cbd5e1;
-  font-size: 12px;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.runtime-log-entry:hover {
-  color: #f8fafc;
-  border-color: rgba(61, 139, 253, 0.7);
 }
 
 .boot.error {

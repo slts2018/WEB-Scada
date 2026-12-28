@@ -23,6 +23,7 @@ import {
 import { releaseChartsOnPageChange } from '@/shared/runtime/chartPageCleanup'
 import { createClickDblclickGate } from '@/shared/runtime/clickDblclickGate'
 import { setActiveTrendToolbar } from '@/shared/runtime/trendToolbarFocus'
+import { isRuntimeActionWidget, runRuntimeActionWidget } from '@/shared/runtime/runtimeActionWidgets'
 
 export interface RuntimeStageHandlers {
   /** 图元交互事件（含 mouseEnter / mouseLeave） */
@@ -312,8 +313,10 @@ export function createRuntimeStage(
       return
     }
 
+    // 回放 / 日志按钮控件没有图元事件，也要能点
+    const actionWidget = isRuntimeActionWidget(widget.type)
     const interactive =
-      (widget.events?.length ?? 0) > 0 || widgetHasInteractiveLinks(widget)
+      (widget.events?.length ?? 0) > 0 || widgetHasInteractiveLinks(widget) || actionWidget
     const alarmWidget = widget.type === 'alarm'
     // 历史报警行可点：点了反查历史趋势（见 onHistoryRowPick）。
     // 没人接这个回调时（例如只读的面板运行时）不要吃掉点击，保持原行为。
@@ -336,6 +339,7 @@ export function createRuntimeStage(
     const expectDblclick = (widget.events ?? []).some((e) => e.trigger === 'dblclick')
 
     const emitEvent = (trigger: EventTrigger) => {
+      if (trigger === 'click' && actionWidget) runRuntimeActionWidget(widget.type)
       handlers.onWidgetEvent?.(widget.id, trigger, widget.events ?? [])
       if (trigger === 'click') {
         handlers.onWidgetClick?.(widget.id, widget.events ?? [])
@@ -696,7 +700,9 @@ export function createRuntimeStage(
     const enabled = isWidgetRuntimeEnabled(visual)
     const interactive =
       enabled &&
-      ((source?.events?.length ?? 0) > 0 || (source ? widgetHasInteractiveLinks(source) : false))
+      ((source?.events?.length ?? 0) > 0 ||
+        (source ? widgetHasInteractiveLinks(source) : false) ||
+        isRuntimeActionWidget(source?.type ?? visual.type))
     // 图例点击是纯本地显示开关，不受"图元使能/有无事件"影响
     const legendToggle = widgetHasCurveLegend(source ?? visual)
     node.listening(interactive || (visual.type === 'alarm' && enabled) || legendToggle)

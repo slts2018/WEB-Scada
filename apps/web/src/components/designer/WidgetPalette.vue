@@ -29,7 +29,7 @@ const widgetRails = [
     label: '控件',
     folders: [
       { id: 'control-display', name: '显示', types: ['value', 'gauge'] as BuiltinWidgetType[] },
-      { id: 'control-operate', name: '操作', types: ['switch'] as BuiltinWidgetType[] },
+      { id: 'control-operate', name: '操作', types: ['switch', 'playback', 'log'] as BuiltinWidgetType[] },
     ],
   },
   {
@@ -91,7 +91,7 @@ const visibleFolders = computed(() => {
   return rail.folders
     .map((folder) => {
       const types = hideScene3d.value
-        ? folder.types.filter((type) => type !== 'scene3d')
+        ? folder.types.filter((type) => type !== 'scene3d' && type !== 'playback' && type !== 'log')
         : folder.types
       const items = types
         .map((type) => byType.get(type))
@@ -745,9 +745,29 @@ async function onFileChange(e: Event) {
   content: 'T';
 }
 
-.icon[data-type='button'] {
+.icon[data-type='button'],
+.icon[data-type='playback'],
+.icon[data-type='log'] {
   background: #2563eb;
   border-radius: 4px;
+}
+
+.icon[data-type='playback'],
+.icon[data-type='log'] {
+  display: grid;
+  place-content: center;
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.icon[data-type='playback']::after {
+  content: '▶';
+}
+
+.icon[data-type='log']::after {
+  content: '≡';
+  font-size: 16px;
 }
 
 .icon[data-type='value'] {

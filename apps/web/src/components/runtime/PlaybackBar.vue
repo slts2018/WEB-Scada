@@ -1,16 +1,31 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { usePlaybackStore, type PlaybackSpeed } from '@/stores/playback'
 import { useProjectStore } from '@/stores/project'
 import { useTagStore } from '@/stores/tag'
 import { syncPlaybackCharts, clearPlaybackCharts } from '@/shared/runtime/playbackCharts'
 import type { Page2D } from '@web-scada/core'
+import { RUNTIME_PLAYBACK_TOGGLE_EVENT } from '@/shared/runtime/runtimeActionWidgets'
 
 const playback = usePlaybackStore()
 const project = useProjectStore()
 const tags = useTagStore()
 
 const rangeDraft = ref<[Date, Date] | null>(null)
+
+/** 画面上的「回放」控件点击：展开面板；面板已展开时收起 */
+function onPlaybackWidgetToggle() {
+  if (playback.panelOpen) playback.closePanel()
+  else playback.openPanel()
+}
+
+onMounted(() => {
+  window.addEventListener(RUNTIME_PLAYBACK_TOGGLE_EVENT, onPlaybackWidgetToggle)
+})
+
+onUnmounted(() => {
+  window.removeEventListener(RUNTIME_PLAYBACK_TOGGLE_EVENT, onPlaybackWidgetToggle)
+})
 
 watch(
   () => [playback.startMs, playback.endMs, playback.panelOpen] as const,
@@ -102,16 +117,6 @@ watch(
 
 <template>
   <div class="playback-root">
-    <button
-      v-if="!playback.panelOpen"
-      type="button"
-      class="playback-entry"
-      title="历史回放"
-      @click="playback.openPanel()"
-    >
-      回放
-    </button>
-
     <div v-if="playback.panelOpen" class="playback-panel" @click.stop>
       <div class="playback-panel-head">
         <strong>历史回放</strong>
@@ -180,26 +185,9 @@ watch(
   pointer-events: none;
   z-index: 99980;
 }
-.playback-entry,
 .playback-panel,
 .playback-banner {
   pointer-events: auto;
-}
-.playback-entry {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  padding: 4px 10px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.72);
-  color: #cbd5e1;
-  font-size: 12px;
-  cursor: pointer;
-}
-.playback-entry:hover {
-  color: #f8fafc;
-  border-color: rgba(61, 139, 253, 0.7);
 }
 .playback-panel {
   position: absolute;

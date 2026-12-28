@@ -575,6 +575,8 @@ export const useProjectStore = defineStore('project', () => {
     if (!page) return null
     if (isRetiredBuiltinWidgetType(type)) return null
     if (type === 'scene3d' && (page.usage === 'object3d-panel' || isPanelEditMode())) return null
+    // 回放 / 日志按钮只放在 2D 画面上
+    if ((type === 'playback' || type === 'log') && (page.usage === 'object3d-panel' || isPanelEditMode())) return null
     if (usesLegacyPanelWidgets()) {
       const obj = getPanelEditObject()
       if (!obj) return null

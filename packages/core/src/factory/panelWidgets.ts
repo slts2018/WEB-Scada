@@ -18,9 +18,13 @@ import {
   resolvePanelItemRect,
 } from './panelLayout'
 
-/** 面板支持的 2D 控件：BUILTIN 全开，排除 scene3d（禁止 3D 套 3D） */
+/** 回放 / 日志按钮只放在 2D 画面上，不进三维面板 */
+const PANEL_EXCLUDED_WIDGET_TYPES: readonly string[] = ['scene3d', 'playback', 'log']
+
+/** 面板支持的 2D 控件：BUILTIN 全开，排除 scene3d（禁止 3D 套 3D）以及回放 / 日志按钮 */
 export const PANEL_WIDGET_TYPES = BUILTIN_WIDGETS.map((w) => w.type).filter(
-  (t): t is Exclude<BuiltinWidgetType, 'scene3d'> => t !== 'scene3d',
+  (t): t is Exclude<BuiltinWidgetType, 'scene3d' | 'playback' | 'log'> =>
+    !PANEL_EXCLUDED_WIDGET_TYPES.includes(t),
 )
 
 export type PanelWidgetType = (typeof PANEL_WIDGET_TYPES)[number]
