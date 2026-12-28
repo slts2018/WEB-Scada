@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { usePlaybackStore, type PlaybackSpeed } from '@/stores/playback'
 import { useProjectStore } from '@/stores/project'
 import { useTagStore } from '@/stores/tag'
@@ -43,8 +43,25 @@ const controlsReady = computed(
   () => playback.active && !querying.value && queriedRange.value != null && !rangeChangedSinceQuery.value,
 )
 
-/** 面板拖动：相对左下角默认位置的偏移 */
+/** 面板拖动：相对默认位置的偏移。每次打开面板都重新放到画面中央，不记住上次拖动位置 */
 const panelOffset = ref({ x: 0, y: 0 })
+const rootEl = ref<HTMLElement | null>(null)
+const panelEl = ref<HTMLElement | null>(null)
+
+async function centerPanel(): Promise<void> {
+  panelOffset.value = { x: 0, y: 0 }
+  await nextTick()
+  const root = rootEl.value
+  const panel = panelEl.value
+  if (!root || !panel) return
+  const rr = root.getBoundingClientRect()
+  const pr = panel.getBoundingClientRect()
+  if (rr.width <= 0 || pr.width <= 0) return
+  panelOffset.value = {
+    x: rr.left + rr.width / 2 - (pr.left + pr.width / 2),
+    y: rr.top + rr.height / 2 - (pr.top + pr.height / 2),
+  }
+}
 const dragging = ref(false)
 let dragStartX = 0
 let dragStartY = 0
@@ -127,6 +144,13 @@ onUnmounted(() => {
     chartTimer = null
   }
 })
+
+watch(
+  () => playback.panelOpen,
+  (open) => {
+    if (open) void centerPanel()
+  },
+)
 
 watch(
   () => [playback.startMs, playback.endMs, playback.panelOpen] as const,
@@ -325,9 +349,10 @@ watch(
 </script>
 
 <template>
-  <div class="playback-root">
+  <div ref="rootEl" class="playback-root">
     <div
       v-if="playback.panelOpen"
+      ref="panelEl"
       class="playback-panel"
       :style="panelStyle"
       @click.stop
