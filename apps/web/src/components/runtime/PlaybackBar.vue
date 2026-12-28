@@ -171,7 +171,6 @@ let dragOriginX = 0
 let dragOriginY = 0
 
 /** 播放中节流刷曲线，避免每个 currentMs 都打历史接口拖慢倍速、清空曲线 */
-let chartTimer: number | null = null
 let chartSyncing = false
 let chartQueued = false
 
@@ -244,10 +243,6 @@ onUnmounted(() => {
   window.removeEventListener(RUNTIME_PLAYBACK_TOGGLE_EVENT, onPlaybackWidgetToggle)
   onDragEnd()
   onScrubPointerUp()
-  if (chartTimer != null) {
-    window.clearTimeout(chartTimer)
-    chartTimer = null
-  }
 })
 
 watch(
@@ -372,6 +367,8 @@ async function queryPlayback() {
     }
     await refreshCharts()
     await waitHistoryTrendsLoaded()
+    // 订阅变量原始点并集时间轴 + 本地数值/报警缓存，供按原始点播放
+    await playback.prepareRawTimeline(collectTagIds(), d.from, d.to)
     queriedRange.value = { from: d.from, to: d.to }
   } finally {
     querying.value = false
@@ -435,34 +432,37 @@ async function refreshCharts() {
   }
 }
 
-/** 播放中低频刷左侧实时折线；历史趋势本身只查一次，这里调用也是幂等 */
-function schedulePlayChartRefresh() {
-  if (chartTimer != null) return
-  chartTimer = window.setTimeout(() => {
-    chartTimer = null
-    if (!playback.active || !playback.playing) return
-    void refreshCharts()
-    schedulePlayChartRefresh()
-  }, 1000)
-}
-
+/**
+ * 播放中：数值/颜色/报警在每个原始点瞬间更新；左侧折线走本地缓存，
+ * 用 rAF 合并，且最快约 50ms 刷一次，避免密点时拖慢 1×/2× 节拍。
+ * 历史趋势整段只查一次。暂停/拖进度条仍立即刷曲线。
+ */
+let playChartRaf: number | null = null
+let playChartLastAt = 0
 watch(
-  () => [playback.active, project.activePageId] as const,
-  async ([active]) => {
-    if (!active) return
-    await refreshCharts()
-  },
-)
-
-watch(
-  () => playback.playing,
-  (on) => {
-    if (on && playback.active) {
-      schedulePlayChartRefresh()
-    } else if (chartTimer != null) {
-      window.clearTimeout(chartTimer)
-      chartTimer = null
+  () => [playback.active, playback.playing, playback.currentMs, project.activePageId] as const,
+  async ([active, playing]) => {
+    if (!active) {
+      if (playChartRaf != null) {
+        window.cancelAnimationFrame(playChartRaf)
+        playChartRaf = null
+      }
+      return
     }
+    if (playing) {
+      if (playChartRaf != null) return
+      playChartRaf = window.requestAnimationFrame(() => {
+        playChartRaf = null
+        if (!playback.active || !playback.playing) return
+        const now = performance.now()
+        if (now - playChartLastAt < 50) return
+        playChartLastAt = now
+        void refreshCharts()
+      })
+      return
+    }
+    playChartLastAt = 0
+    await refreshCharts()
   },
 )
 </script>

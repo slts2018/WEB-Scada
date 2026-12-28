@@ -3,12 +3,20 @@ import { computed, ref } from 'vue'
 import type { ActiveAlarm, TagValue } from '@web-scada/core'
 import { apiPlaybackSnapshot } from '@/shared/api/client'
 import { useTagStore } from '@/stores/tag'
+import {
+  clearPlaybackRawData,
+  loadPlaybackRawData,
+  playbackRawAlarmsAt,
+  playbackRawTimeline,
+  playbackRawValuesAt,
+} from '@/shared/runtime/playbackRawTimeline'
 
 export type PlaybackSpeed = 1 | 2
 
 /**
  * 工程级历史回放：所有页面共用一个回放时间。
  * 进入回放后画面仍在当前页；切页不退出，新页继续显示同一历史时刻。
+ * 播放按查询阶段合并好的原始点时间轴逐个前进（1× 用相邻点实际间隔，2× 减半等待）。
  */
 export const usePlaybackStore = defineStore('playback', () => {
   const active = ref(false)
@@ -20,6 +28,8 @@ export const usePlaybackStore = defineStore('playback', () => {
   const loading = ref(false)
   const error = ref('')
   const panelOpen = ref(false)
+  /** 原始点时间轴（多变量并集，升序）；查询完成后才有 */
+  const rawTimeline = ref<number[]>([])
 
   /** 当前快照（无历史点的变量不在此 map，调用方不得编造） */
   const values = ref<Record<string, TagValue>>({})
@@ -27,13 +37,13 @@ export const usePlaybackStore = defineStore('playback', () => {
 
   let timer: number | null = null
   let lastFetchAt = 0
-  /** 播放定时器上次墙钟，用来按真实流逝 × 倍速推进，避免 setInterval 抖动少走 */
-  let lastTickWall = 0
   /** 单飞：播放中只保留一条进行中的快照请求，新时刻合并到 queuedAt */
   let seekInFlight = false
   let queuedSeekAt: number | null = null
   let seekAbort: AbortController | null = null
   let seekGen = 0
+  /** 播放步进世代：pause/exit/新 play 时作废旧的 setTimeout 链 */
+  let playGen = 0
 
   const progress = computed(() => {
     const span = Math.max(1, endMs.value - startMs.value)
@@ -65,6 +75,15 @@ export const usePlaybackStore = defineStore('playback', () => {
     speed.value = next === 2 ? 2 : 1
   }
 
+  function setRawTimeline(times: number[]) {
+    rawTimeline.value = times.slice()
+  }
+
+  async function prepareRawTimeline(tagIds: string[], from: number, to: number): Promise<void> {
+    const res = await loadPlaybackRawData(tagIds, from, to)
+    rawTimeline.value = res.times.slice()
+  }
+
   async function enter(tagIds: string[]) {
     error.value = ''
     if (!(endMs.value > startMs.value)) {
@@ -80,12 +99,15 @@ export const usePlaybackStore = defineStore('playback', () => {
   }
 
   async function exit() {
+    playGen += 1
     stopTimer()
     playing.value = false
     active.value = false
     values.value = {}
     alarms.value = []
     error.value = ''
+    rawTimeline.value = []
+    clearPlaybackRawData()
     queuedSeekAt = null
     seekInFlight = false
     if (seekAbort) {
@@ -96,19 +118,80 @@ export const usePlaybackStore = defineStore('playback', () => {
     useTagStore().clearPlaybackSnapshot()
   }
 
+  /**
+   * 按原始点本地缓存推进一帧（数值 + 报警），不打快照接口。
+   * 播放步进用这个，保证 50ms 密点也不会被 500ms/单飞合并跳过。
+   */
+  function applyRawFrame(at: number): void {
+    const clamped = Math.min(endMs.value, Math.max(startMs.value, Math.round(at)))
+    currentMs.value = clamped
+    const local = playbackRawValuesAt(clamped)
+    const localAlarms = playbackRawAlarmsAt(clamped)
+    if (Object.keys(local).length) values.value = local
+    alarms.value = localAlarms
+    useTagStore().applyPlaybackSnapshot(values.value, localAlarms)
+  }
+
+  function nextRawIndex(afterMs: number): number {
+    const times = rawTimeline.value.length ? rawTimeline.value : playbackRawTimeline()
+    let lo = 0
+    let hi = times.length - 1
+    let ans = times.length
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      if (times[mid] > afterMs) {
+        ans = mid
+        hi = mid - 1
+      } else lo = mid + 1
+    }
+    return ans
+  }
+
   function play(tagIds: string[]) {
     if (!active.value) return
     if (currentMs.value >= endMs.value) currentMs.value = startMs.value
     playing.value = true
     stopTimer()
-    lastTickWall = performance.now()
+    const my = ++playGen
+    const times = rawTimeline.value.length ? rawTimeline.value : playbackRawTimeline().slice()
+    if (times.length) rawTimeline.value = times
+
+    const scheduleNext = () => {
+      if (my !== playGen || !playing.value || !active.value) return
+      const axis = rawTimeline.value
+      if (!axis.length) {
+        fallbackWallClockPlay(tagIds, my)
+        return
+      }
+      const idx = nextRawIndex(currentMs.value)
+      if (idx >= axis.length) {
+        currentMs.value = endMs.value
+        playing.value = false
+        stopTimer()
+        applyRawFrame(currentMs.value)
+        return
+      }
+      const next = axis[idx]
+      const wait = Math.max(0, (next - currentMs.value) / Math.max(1, speed.value))
+      timer = window.setTimeout(() => {
+        timer = null
+        if (my !== playGen || !playing.value || !active.value) return
+        applyRawFrame(next)
+        scheduleNext()
+      }, wait)
+    }
+    scheduleNext()
+  }
+
+  /** 无原始点时间轴时的旧逻辑：墙钟 × 倍速，快照仍节流 */
+  function fallbackWallClockPlay(tagIds: string[], my: number) {
+    let lastTickWall = performance.now()
     const tickMs = 100
     timer = window.setInterval(() => {
-      if (!playing.value || !active.value) return
+      if (my !== playGen || !playing.value || !active.value) return
       const wall = performance.now()
       const elapsed = Math.max(0, wall - lastTickWall)
       lastTickWall = wall
-      // 按真实墙钟 × 倍速推进，不受 setInterval 抖动影响
       const next = currentMs.value + elapsed * speed.value
       if (next >= endMs.value) {
         currentMs.value = endMs.value
@@ -118,7 +201,6 @@ export const usePlaybackStore = defineStore('playback', () => {
         return
       }
       currentMs.value = next
-      // 播放中节流拉快照；单飞合并。间隔略大于快照耗时，减少排队积压
       if (Math.abs(currentMs.value - lastFetchAt) >= 500) {
         void seek(currentMs.value, tagIds)
       }
@@ -126,6 +208,7 @@ export const usePlaybackStore = defineStore('playback', () => {
   }
 
   function pause() {
+    playGen += 1
     playing.value = false
     stopTimer()
   }
@@ -172,10 +255,15 @@ export const usePlaybackStore = defineStore('playback', () => {
               timestamp: typeof row.timestamp === 'number' ? row.timestamp : target,
             }
           }
+          // 本地原始点补齐快照里缺的变量
+          const local = playbackRawValuesAt(target)
+          for (const [id, row] of Object.entries(local)) {
+            if (!map[id]) map[id] = row
+          }
           values.value = map
           alarms.value = snap.alarms ?? []
           lastFetchAt = target
-          // 播放中快照较慢时，时钟已由 tick 往前走；不要用过期 target 回拨，否则 2× 会看起来偏慢
+          // 播放中快照较慢时，时钟已由步进往前走；不要用过期 target 回拨
           if (!playing.value) currentMs.value = target
           useTagStore().applyPlaybackSnapshot(map, alarms.value)
         } catch (e) {
@@ -194,7 +282,6 @@ export const usePlaybackStore = defineStore('playback', () => {
       if (my === seekGen) {
         seekInFlight = false
         loading.value = false
-        // 循环结束后若又排入了新时刻（finally 与 play tick 竞态），再补一次
         if (active.value && queuedSeekAt != null) {
           const again = queuedSeekAt
           queuedSeekAt = null
@@ -206,6 +293,7 @@ export const usePlaybackStore = defineStore('playback', () => {
 
   function stopTimer() {
     if (timer != null) {
+      window.clearTimeout(timer)
       window.clearInterval(timer)
       timer = null
     }
@@ -221,6 +309,7 @@ export const usePlaybackStore = defineStore('playback', () => {
     loading,
     error,
     panelOpen,
+    rawTimeline,
     values,
     alarms,
     progress,
@@ -228,10 +317,13 @@ export const usePlaybackStore = defineStore('playback', () => {
     closePanel,
     setRange,
     setSpeed,
+    setRawTimeline,
+    prepareRawTimeline,
     enter,
     exit,
     play,
     pause,
     seek,
+    applyRawFrame,
   }
 })

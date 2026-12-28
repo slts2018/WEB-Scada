@@ -12,6 +12,7 @@ import {
 } from '@/shared/runtime/trendHistoryQuery'
 import { useTagStore } from '@/stores/tag'
 import { usePlaybackStore } from '@/stores/playback'
+import { playbackRawSeriesUpTo } from '@/shared/runtime/playbackRawTimeline'
 
 function pageWidgets(page: Page2D): Widget2D[] {
   return (page.layers ?? []).flatMap((layer) => layer.widgets ?? [])
@@ -100,9 +101,19 @@ export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<vo
   /** 本批历史请求成功的变量；失败的不替换，避免先清空后失败把图画空 */
   const fetchedTags = new Set<string>()
   const ids = [...byTag.keys()]
-  for (let i = 0; i < ids.length; i += 8) {
+  const needFetch: string[] = []
+  for (const id of ids) {
+    const cached = playbackRawSeriesUpTo(id, atMs)
+    if (cached) {
+      seriesMap.set(id, cached)
+      fetchedTags.add(id)
+    } else {
+      needFetch.push(id)
+    }
+  }
+  for (let i = 0; i < needFetch.length; i += 8) {
     if (my !== syncGen) return
-    const chunk = ids.slice(i, i + 8)
+    const chunk = needFetch.slice(i, i + 8)
     const from = Math.min(...chunk.map((id) => byTag.get(id)!.from))
     const maxPoints = Math.max(...chunk.map((id) => byTag.get(id)!.maxPoints))
     try {
