@@ -13,10 +13,53 @@ const tags = useTagStore()
 
 const rangeDraft = ref<[Date, Date] | null>(null)
 
+/** 面板拖动：相对左下角默认位置的偏移 */
+const panelOffset = ref({ x: 0, y: 0 })
+const dragging = ref(false)
+let dragStartX = 0
+let dragStartY = 0
+let dragOriginX = 0
+let dragOriginY = 0
+
+/** 播放中节流刷曲线，避免每个 currentMs 都打历史接口拖慢倍速、清空曲线 */
+let chartTimer: number | null = null
+let chartSyncing = false
+let chartQueued = false
+
 /** 画面上的「回放」控件点击：展开面板；面板已展开时收起 */
 function onPlaybackWidgetToggle() {
   if (playback.panelOpen) playback.closePanel()
   else playback.openPanel()
+}
+
+function onDragMove(ev: MouseEvent) {
+  if (!dragging.value) return
+  panelOffset.value = {
+    x: dragOriginX + (ev.clientX - dragStartX),
+    y: dragOriginY + (ev.clientY - dragStartY),
+  }
+}
+
+function onDragEnd() {
+  if (!dragging.value) return
+  dragging.value = false
+  window.removeEventListener('mousemove', onDragMove)
+  window.removeEventListener('mouseup', onDragEnd)
+}
+
+function onDragStart(ev: MouseEvent) {
+  if (ev.button !== 0) return
+  // 点到收起按钮时不拖
+  const t = ev.target as HTMLElement | null
+  if (t && t.closest('button')) return
+  dragging.value = true
+  dragStartX = ev.clientX
+  dragStartY = ev.clientY
+  dragOriginX = panelOffset.value.x
+  dragOriginY = panelOffset.value.y
+  window.addEventListener('mousemove', onDragMove)
+  window.addEventListener('mouseup', onDragEnd)
+  ev.preventDefault()
 }
 
 onMounted(() => {
@@ -25,6 +68,11 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener(RUNTIME_PLAYBACK_TOGGLE_EVENT, onPlaybackWidgetToggle)
+  onDragEnd()
+  if (chartTimer != null) {
+    window.clearTimeout(chartTimer)
+    chartTimer = null
+  }
 })
 
 watch(
@@ -41,10 +89,13 @@ function collectTagIds(): string[] {
   return [...tags.subscribed]
 }
 
-const currentLabel = computed(() => formatTime(playback.currentMs))
 const rangeLabel = computed(
   () => `${formatTime(playback.startMs)} ~ ${formatTime(playback.endMs)}`,
 )
+
+const panelStyle = computed(() => ({
+  transform: `translate(${panelOffset.value.x}px, ${panelOffset.value.y}px)`,
+}))
 
 function formatTime(ms: number): string {
   if (!ms) return '--'
@@ -75,8 +126,12 @@ async function stopPlayback() {
 
 function togglePlay() {
   const ids = collectTagIds()
-  if (playback.playing) playback.pause()
-  else playback.play(ids)
+  if (playback.playing) {
+    playback.pause()
+    void refreshCharts()
+  } else {
+    playback.play(ids)
+  }
 }
 
 async function onScrub(pct: number) {
@@ -94,13 +149,36 @@ function setSpeed(v: PlaybackSpeed) {
 
 async function refreshCharts() {
   if (!playback.active) return
-  const page = project.activePage
-  if (!page || page.type !== '2d') return
-  await syncPlaybackCharts(page as Page2D, playback.currentMs)
+  if (chartSyncing) {
+    chartQueued = true
+    return
+  }
+  chartSyncing = true
+  try {
+    do {
+      chartQueued = false
+      const page = project.activePage
+      if (!page || page.type !== '2d') break
+      await syncPlaybackCharts(page as Page2D, playback.currentMs)
+    } while (chartQueued && playback.active)
+  } finally {
+    chartSyncing = false
+  }
+}
+
+/** 播放中低频刷左侧实时折线；历史趋势本身只查一次，这里调用也是幂等 */
+function schedulePlayChartRefresh() {
+  if (chartTimer != null) return
+  chartTimer = window.setTimeout(() => {
+    chartTimer = null
+    if (!playback.active || !playback.playing) return
+    void refreshCharts()
+    schedulePlayChartRefresh()
+  }, 1000)
 }
 
 watch(
-  () => [playback.active, playback.currentMs, project.activePageId] as const,
+  () => [playback.active, project.activePageId] as const,
   async ([active]) => {
     if (!active) return
     await refreshCharts()
@@ -109,16 +187,26 @@ watch(
 
 watch(
   () => playback.playing,
-  async (on) => {
-    if (!on && playback.active) await refreshCharts()
+  (on) => {
+    if (on && playback.active) {
+      schedulePlayChartRefresh()
+    } else if (chartTimer != null) {
+      window.clearTimeout(chartTimer)
+      chartTimer = null
+    }
   },
 )
 </script>
 
 <template>
   <div class="playback-root">
-    <div v-if="playback.panelOpen" class="playback-panel" @click.stop>
-      <div class="playback-panel-head">
+    <div
+      v-if="playback.panelOpen"
+      class="playback-panel"
+      :style="panelStyle"
+      @click.stop
+    >
+      <div class="playback-panel-head" @mousedown="onDragStart">
         <strong>历史回放</strong>
         <button type="button" class="link" @click="playback.closePanel()">收起</button>
       </div>
@@ -167,13 +255,8 @@ watch(
         </template>
       </div>
 
-      <div class="hint">{{ rangeLabel }}</div>
+      <div class="hint">{{ rangeLabel }} · {{ formatTime(playback.currentMs) }}</div>
       <div v-if="playback.error" class="err">{{ playback.error }}</div>
-    </div>
-
-    <div v-if="playback.active" class="playback-banner" role="status">
-      回放中 · {{ currentLabel }}
-      <span v-if="playback.playing"> · {{ playback.speed }}×</span>
     </div>
   </div>
 </template>
@@ -185,8 +268,7 @@ watch(
   pointer-events: none;
   z-index: 99980;
 }
-.playback-panel,
-.playback-banner {
+.playback-panel {
   pointer-events: auto;
 }
 .playback-panel {
@@ -208,6 +290,8 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
+  cursor: move;
+  user-select: none;
 }
 .playback-panel-head .link {
   border: none;
@@ -235,19 +319,5 @@ watch(
 }
 .err {
   color: #fca5a5;
-}
-.playback-banner {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 99998;
-  padding: 8px 16px;
-  background: #1e3a8a;
-  color: #dbeafe;
-  font-size: 14px;
-  font-weight: 600;
-  text-align: center;
-  letter-spacing: 0.02em;
 }
 </style>

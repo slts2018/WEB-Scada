@@ -1,7 +1,7 @@
 import type { Page2D, Widget2D } from '@web-scada/core'
 import { apiQueryTagHistory } from '@/shared/api/client'
 import { echartTagIds } from '@/shared/echart/content'
-import { clearCurveSamples, replaceCurveSamples } from '@/shared/runtime/trendSeries'
+import { replaceCurveSamples } from '@/shared/runtime/trendSeries'
 import {
   applyTrendHistoryPlayback,
   setTrendHistoryPlaybackClock,
@@ -43,9 +43,13 @@ function parseTimeMs(text: string | undefined): number | null {
   return Number.isFinite(t) ? t : null
 }
 
+/** 丢弃过期的曲线同步，避免切页/播放时旧请求先清空再失败把图画空 */
+let syncGen = 0
+
 /** 回放时按「回放时刻」为右端，用与实时相同的进页窗口规则填曲线缓冲。 */
 export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<void> {
   const playback = usePlaybackStore()
+  const my = ++syncGen
   setTrendHistoryPlaybackClock(atMs, { from: playback.startMs, to: playback.endMs })
   for (const widget of pageWidgets(page)) {
     if (widget.visible === false) continue
@@ -53,6 +57,7 @@ export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<vo
   }
   const widgets = liveLineWidgets(page)
   if (!widgets.length) return
+  if (my !== syncGen) return
   const tags = useTagStore()
 
   const jobs: Array<{
@@ -73,7 +78,6 @@ export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<vo
     for (const tagId of ids) {
       const scanMs = tags.metas.find((m) => m.tagId === tagId)?.scanPeriodMs ?? null
       jobs.push({ widget, tagId, spanMs, maxPoints, scanMs })
-      clearCurveSamples(widget.id, tagId)
     }
   }
 
@@ -93,8 +97,11 @@ export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<vo
   }
 
   const seriesMap = new Map<string, Array<{ t: number; v: number | null }>>()
+  /** 本批历史请求成功的变量；失败的不替换，避免先清空后失败把图画空 */
+  const fetchedTags = new Set<string>()
   const ids = [...byTag.keys()]
   for (let i = 0; i < ids.length; i += 8) {
+    if (my !== syncGen) return
     const chunk = ids.slice(i, i + 8)
     const from = Math.min(...chunk.map((id) => byTag.get(id)!.from))
     const maxPoints = Math.max(...chunk.map((id) => byTag.get(id)!.maxPoints))
@@ -106,6 +113,11 @@ export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<vo
         maxPoints,
         agg: 'none',
       })
+      if (my !== syncGen) return
+      for (const id of chunk) {
+        fetchedTags.add(id)
+        if (!seriesMap.has(id)) seriesMap.set(id, [])
+      }
       for (const s of res.series ?? []) {
         const points: Array<{ t: number; v: number | null }> = []
         for (const p of s.points ?? []) {
@@ -117,11 +129,14 @@ export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<vo
         seriesMap.set(s.tagId, points)
       }
     } catch {
-      // 单批失败不阻断其它曲线
+      // 单批失败不阻断其它曲线；不替换这些 tag，保留原缓冲
     }
   }
 
+  if (my !== syncGen) return
+
   for (const job of jobs) {
+    if (!fetchedTags.has(job.tagId)) continue
     const pts = seriesMap.get(job.tagId) ?? []
     replaceCurveSamples(
       job.widget.id,
@@ -137,6 +152,7 @@ export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<vo
 }
 
 export function clearPlaybackCharts(): void {
+  syncGen += 1
   setTrendHistoryPlaybackClock(null)
   restoreTrendHistoryPlayback()
   // 实时曲线退出回放后由实时采样自然重建

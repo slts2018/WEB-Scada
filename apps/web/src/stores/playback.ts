@@ -26,8 +26,14 @@ export const usePlaybackStore = defineStore('playback', () => {
   const alarms = ref<ActiveAlarm[]>([])
 
   let timer: number | null = null
-  let gen = 0
   let lastFetchAt = 0
+  /** 播放定时器上次墙钟，用来按真实流逝 × 倍速推进，避免 setInterval 抖动少走 */
+  let lastTickWall = 0
+  /** 单飞：播放中只保留一条进行中的快照请求，新时刻合并到 queuedAt */
+  let seekInFlight = false
+  let queuedSeekAt: number | null = null
+  let seekAbort: AbortController | null = null
+  let seekGen = 0
 
   const progress = computed(() => {
     const span = Math.max(1, endMs.value - startMs.value)
@@ -80,6 +86,12 @@ export const usePlaybackStore = defineStore('playback', () => {
     values.value = {}
     alarms.value = []
     error.value = ''
+    queuedSeekAt = null
+    seekInFlight = false
+    if (seekAbort) {
+      seekAbort.abort()
+      seekAbort = null
+    }
     useTagStore().setPlaybackMode(false)
     useTagStore().clearPlaybackSnapshot()
   }
@@ -89,10 +101,15 @@ export const usePlaybackStore = defineStore('playback', () => {
     if (currentMs.value >= endMs.value) currentMs.value = startMs.value
     playing.value = true
     stopTimer()
-    const tickMs = 200
+    lastTickWall = performance.now()
+    const tickMs = 100
     timer = window.setInterval(() => {
       if (!playing.value || !active.value) return
-      const next = currentMs.value + tickMs * speed.value
+      const wall = performance.now()
+      const elapsed = Math.max(0, wall - lastTickWall)
+      lastTickWall = wall
+      // 按真实墙钟 × 倍速推进，不受 setInterval 抖动影响
+      const next = currentMs.value + elapsed * speed.value
       if (next >= endMs.value) {
         currentMs.value = endMs.value
         playing.value = false
@@ -101,8 +118,8 @@ export const usePlaybackStore = defineStore('playback', () => {
         return
       }
       currentMs.value = next
-      // 播放中节流拉快照，避免每个 tick 打爆 Influx
-      if (Math.abs(currentMs.value - lastFetchAt) >= 400) {
+      // 播放中节流拉快照；单飞合并。间隔略大于快照耗时，减少排队积压
+      if (Math.abs(currentMs.value - lastFetchAt) >= 500) {
         void seek(currentMs.value, tagIds)
       }
     }, tickMs)
@@ -118,33 +135,71 @@ export const usePlaybackStore = defineStore('playback', () => {
     if (!active.value) return
     const clamped = Math.min(endMs.value, Math.max(startMs.value, Math.round(at)))
     currentMs.value = clamped
-    const my = ++gen
+
+    // 已有请求在飞：只记下最新目标时刻。不要 abort——全量快照较慢，
+    // 播放中若一直取消会导致数值永远停在进入时的那一帧。
+    if (seekInFlight) {
+      queuedSeekAt = clamped
+      return
+    }
+
+    seekInFlight = true
     loading.value = true
     error.value = ''
+    const my = ++seekGen
+
     try {
-      // 不把订阅变量塞进 URL：变量一多会超过请求头长度，快照直接 400。
-      // 不传 tagIds 时后端返回所有有历史点的变量，切页后也能取到同一时刻的值。
-      const snap = await apiPlaybackSnapshot({ at: clamped, tagIds: [] })
-      if (my !== gen) return
-      const map: Record<string, TagValue> = {}
-      for (const row of snap.values ?? []) {
-        if (!row?.tagId) continue
-        map[row.tagId] = {
-          tagId: row.tagId,
-          value: row.value as TagValue['value'],
-          quality: (row.quality as TagValue['quality']) || 'Uncertain',
-          timestamp: typeof row.timestamp === 'number' ? row.timestamp : clamped,
+      let target = clamped
+      while (active.value && my === seekGen) {
+        queuedSeekAt = null
+        seekAbort = new AbortController()
+        const signal = seekAbort.signal
+        try {
+          // 优先只查当前订阅（本页 + 后台曲线）。几百个 id 会撑爆 URL，
+          // 订阅为空或过多时才回退全量，保证切页后仍能取到新页变量。
+          const subscribed = [...useTagStore().subscribed]
+          const tagIdsForSnap =
+            subscribed.length > 0 && subscribed.length <= 200 ? subscribed : []
+          const snap = await apiPlaybackSnapshot({ at: target, tagIds: tagIdsForSnap, signal })
+          if (!active.value || my !== seekGen) return
+          const map: Record<string, TagValue> = {}
+          for (const row of snap.values ?? []) {
+            if (!row?.tagId) continue
+            map[row.tagId] = {
+              tagId: row.tagId,
+              value: row.value as TagValue['value'],
+              quality: (row.quality as TagValue['quality']) || 'Uncertain',
+              timestamp: typeof row.timestamp === 'number' ? row.timestamp : target,
+            }
+          }
+          values.value = map
+          alarms.value = snap.alarms ?? []
+          lastFetchAt = target
+          currentMs.value = target
+          useTagStore().applyPlaybackSnapshot(map, alarms.value)
+        } catch (e) {
+          if (!active.value || my !== seekGen) return
+          if (signal.aborted) {
+            // 被更新的目标时刻取消，继续 while 拉最新
+          } else {
+            error.value = e instanceof Error ? e.message : '回放快照失败'
+          }
+        }
+        if (queuedSeekAt == null) break
+        target = queuedSeekAt
+        queuedSeekAt = null
+      }
+    } finally {
+      if (my === seekGen) {
+        seekInFlight = false
+        loading.value = false
+        // 循环结束后若又排入了新时刻（finally 与 play tick 竞态），再补一次
+        if (active.value && queuedSeekAt != null) {
+          const again = queuedSeekAt
+          queuedSeekAt = null
+          void seek(again, tagIds)
         }
       }
-      values.value = map
-      alarms.value = snap.alarms ?? []
-      lastFetchAt = clamped
-      useTagStore().applyPlaybackSnapshot(map, alarms.value)
-    } catch (e) {
-      if (my !== gen) return
-      error.value = e instanceof Error ? e.message : '回放快照失败'
-    } finally {
-      if (my === gen) loading.value = false
     }
   }
 
