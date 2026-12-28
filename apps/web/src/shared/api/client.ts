@@ -531,6 +531,25 @@ export interface TagHistoryBatchResult {
  * 超时 / 取消由调用方传 signal（公共 `request()` 不设默认超时，
  * 避免影响其它接口）。
  */
+export interface PlaybackSnapshot {
+  at: number
+  values: TagValue[]
+  alarms: ActiveAlarm[]
+}
+
+/** Project playback snapshot: last point at/before at; tags without history are omitted. */
+export async function apiPlaybackSnapshot(opts: {
+  at: number
+  tagIds: string[]
+  signal?: AbortSignal
+}): Promise<PlaybackSnapshot> {
+  const q = new URLSearchParams()
+  q.set('at', String(Math.round(opts.at)))
+  if (opts.tagIds.length) q.set('tagIds', opts.tagIds.join(','))
+  return request(`/playback/snapshot?${q.toString()}`, { method: 'GET', signal: opts.signal })
+}
+
+
 export async function apiQueryTagHistory(opts: {
   tagIds: string[]
   start?: string

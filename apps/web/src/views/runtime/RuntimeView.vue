@@ -14,6 +14,7 @@ import {
 import { RUNTIME_BOOT_KEY } from '@/shared/runtime/openRuntime'
 import { isObject3dPanelPage, listNavigationPages, type Page2D, type Page3D } from '@web-scada/core'
 import { retainLiveTrendSampling } from '@/shared/runtime/liveTrendSampler'
+import PlaybackBar from '@/components/runtime/PlaybackBar.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -336,6 +337,7 @@ watch(
       <div v-if="tags.realtimeOffline" class="runtime-offline-banner" role="alert">
         {{ tags.realtimeOfflineMessage }}
       </div>
+      <PlaybackBar />
       <button type="button" class="runtime-log-entry" title="日志管理" @click="openLogManager">日志</button>
     </template>
   </div>

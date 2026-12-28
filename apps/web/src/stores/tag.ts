@@ -58,6 +58,9 @@ export const useTagStore = defineStore('tag', () => {
   })
   const mode = ref<'live' | 'mock'>('mock')
   const activeAlarms = ref<ActiveAlarm[]>([])
+  const playbackMode = ref(false)
+  const playbackValues = ref<Record<string, TagValue>>({})
+  const liveAlarmsBackup = ref<ActiveAlarm[] | null>(null)
   const listeners = new Set<TagListener>()
   /** 同一帧内的多次推送合并成一次回调；页面隐藏时先积压，回到前台再刷新一次 */
   let pendingNotify: Set<string> | null = null
@@ -136,6 +139,7 @@ export const useTagStore = defineStore('tag', () => {
   }
 
   function getValue(tagId: string): TagValue | undefined {
+    if (playbackMode.value) return playbackValues.value[tagId]
     return values.value[tagId]
   }
 
@@ -189,6 +193,7 @@ export const useTagStore = defineStore('tag', () => {
     tagId: string,
     value: TagValue['value'],
   ): Promise<{ ok: boolean; message: string }> {
+    if (playbackMode.value) return { ok: false, message: '回放中，禁止写值' }
     const meta = metas.value.find((m) => m.tagId === tagId)
     if (!meta) return { ok: false, message: 'Tag 不存在' }
     if (!meta.writable) return { ok: false, message: 'Tag 只读' }
@@ -516,10 +521,13 @@ export const useTagStore = defineStore('tag', () => {
           } else if (msg.type === 'tag.delta' && msg.values) {
             applyValues(msg.values)
           } else if (msg.type === 'alarm.snapshot') {
-            activeAlarms.value = msg.active ?? []
+            if (!playbackMode.value) activeAlarms.value = msg.active ?? []
             notify(['__alarm__'])
             scheduleHistoryRefresh()
           } else if (msg.type === 'alarm.delta') {
+            if (playbackMode.value) {
+              /* ignore live alarm deltas while playing back */
+            } else {
             const cleared = new Set(msg.cleared ?? [])
             const next = activeAlarms.value.filter((a) => !cleared.has(a.alarmId))
             for (const alarm of [...(msg.raised ?? []), ...(msg.updated ?? [])]) {
@@ -530,6 +538,7 @@ export const useTagStore = defineStore('tag', () => {
             activeAlarms.value = next
             notify(['__alarm__'])
             scheduleHistoryRefresh()
+            }
           }
         } catch {
           // ignore
@@ -578,6 +587,37 @@ export const useTagStore = defineStore('tag', () => {
     }
   }
 
+  function setPlaybackMode(on: boolean) {
+    playbackMode.value = on
+    if (on) {
+      if (liveAlarmsBackup.value == null) liveAlarmsBackup.value = activeAlarms.value.slice()
+    } else {
+      playbackValues.value = {}
+      if (liveAlarmsBackup.value) {
+        activeAlarms.value = liveAlarmsBackup.value
+        liveAlarmsBackup.value = null
+      }
+      notify(['__playback__', '__alarm__'])
+    }
+  }
+
+  function applyPlaybackSnapshot(map: Record<string, TagValue>, alarms: ActiveAlarm[]) {
+    playbackValues.value = map
+    activeAlarms.value = alarms
+    const changed = Object.keys(map)
+    changed.push('__playback__', '__alarm__')
+    notify(changed)
+  }
+
+  function clearPlaybackSnapshot() {
+    playbackValues.value = {}
+    notify(['__playback__'])
+  }
+
+  function notifyPlaybackCharts() {
+    notify(['__playback_charts__'])
+  }
+
   return {
     metas,
     values,
@@ -592,6 +632,11 @@ export const useTagStore = defineStore('tag', () => {
     getValue,
     setValue,
     writeValue,
+    setPlaybackMode,
+    applyPlaybackSnapshot,
+    clearPlaybackSnapshot,
+    notifyPlaybackCharts,
+    playbackMode,
     ackAlarm,
     setPageSubscription,
     clearPageSubscription,

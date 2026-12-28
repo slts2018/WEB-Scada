@@ -21,6 +21,7 @@ import { echartItems, echartTagIds } from '@/shared/echart/content'
 import { formatTagNumber } from '@/shared/runtime/tagDisplay'
 import { clonePlain } from '@/shared/utils/clonePlain'
 import { useTagStore } from '@/stores/tag'
+import { usePlaybackStore } from '@/stores/playback'
 import { formatActiveAlarmItems, formatAlarmHistoryItems } from '@/shared/runtime/alarmText'
 import { alarmHistoryEvents, alarmHistoryQuery, requestAlarmHistory } from '@/shared/runtime/alarmHistoryQuery'
 import {
@@ -370,6 +371,11 @@ function feedTrendCurves(
   widget: Widget2D,
   getTag: (tagId: string) => TagValue | undefined,
 ): void {
+  try {
+    if (usePlaybackStore().active) return
+  } catch {
+    /* pinia not ready */
+  }
   const curves = trendCurves(widget.props)
   if (!curves.length) return
   const maxPoints = Math.max(5, Number(widget.props.maxPoints) || 40)

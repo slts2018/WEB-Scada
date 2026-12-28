@@ -71,7 +71,7 @@ public class AlarmEventStore {
 
   /** from、to 为事件时间（毫秒）。不传则不限制这一侧。最多 500 条。 */
   public List<AlarmEvent> list(String tagId, Long from, Long to, int limit) {
-    int n = Math.min(500, Math.max(1, limit));
+    int n = Math.min(5000, Math.max(1, limit));
     try {
       if (mysql.isReady()) {
         StringBuilder sql =

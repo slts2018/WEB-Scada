@@ -207,6 +207,32 @@ export function clearCurveSamples(widgetId: string, tagId: string): void {
   curveSeries.delete(`${widgetId}|${tagId}`)
 }
 
+/** Playback: replace one curve buffer entirely (empty = no history points). */
+export function replaceCurveSamples(
+  widgetId: string,
+  tagId: string,
+  times: number[],
+  values: Array<number | null>,
+  maxPoints?: number,
+  scanPeriodMs?: number | null,
+): void {
+  const key = `${widgetId}|${tagId}`
+  if (!times.length || times.length !== values.length) {
+    curveSeries.delete(key)
+    return
+  }
+  const cap = clampCap(maxPoints)
+  const buf: SampleBuffer = { t: times.slice(), v: values.slice() }
+  rememberScan(buf, scanPeriodMs)
+  spliceCurveBreaks(buf.t, buf.v, gapBreakOf(buf))
+  if (buf.t.length > cap) {
+    const drop = buf.t.length - cap
+    buf.t.splice(0, drop)
+    buf.v.splice(0, drop)
+  }
+  curveSeries.set(key, buf)
+}
+
 /**
  * 进页时把历史点填到实时缓冲左半段，已有的更新实时点留在尾部。
  * 返回是否写入了至少 1 个历史点。

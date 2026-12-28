@@ -535,6 +535,70 @@ public class InfluxHolder {
   }
 
   /** 相对时间（-15m/-1h/-8h/-24h/-7d/-1w）或 RFC3339 → Instant */
+  /**
+   * Playback: last sample at or before at for each tagId. Tags without points are omitted.
+   * Default lookback 30 days covers change-on-write tags that stay flat.
+   */
+  public List<com.webscada.server.model.TagValue> queryLastBefore(
+      List<String> tagIds, Instant at) {
+    if (!ready || queryApi == null) {
+      throw new IllegalStateException(lastError != null ? lastError : "InfluxDB is not ready");
+    }
+    if (tagIds == null || tagIds.isEmpty() || at == null) return List.of();
+    Instant from = at.minus(Duration.ofDays(30));
+    if (!from.isBefore(at)) from = at.minusSeconds(1);
+
+    Map<String, com.webscada.server.model.TagValue> best = new LinkedHashMap<>();
+    final int chunk = 40;
+    for (int offset = 0; offset < tagIds.size(); offset += chunk) {
+      List<String> part = tagIds.subList(offset, Math.min(offset + chunk, tagIds.size()));
+      StringBuilder tagFilter = new StringBuilder();
+      for (int i = 0; i < part.size(); i++) {
+        if (i > 0) tagFilter.append(" or ");
+        tagFilter.append("r.tagId == \"").append(part.get(i).replace("\"", "\\\"")).append("\"");
+      }
+      String flux =
+          """
+          from(bucket: "%s")
+            |> range(start: %s, stop: %s)
+            |> filter(fn: (r) => r._measurement == "%s")
+            |> filter(fn: (r) => %s)
+            |> filter(fn: (r) => r._field == "value" or r._field == "value_str")
+            |> group(columns: ["tagId", "_field"])
+            |> last()
+          """
+              .formatted(
+                  props.getInflux().getBucket(),
+                  from.toString(),
+                  at.toString(),
+                  props.getInflux().getMeasurement(),
+                  tagFilter);
+      for (FluxTable table : queryApi.query(flux)) {
+        for (FluxRecord rec : table.getRecords()) {
+          Object tagValue = rec.getValueByKey("tagId");
+          if (tagValue == null) continue;
+          String id = String.valueOf(tagValue);
+          String field = rec.getField() == null ? "" : rec.getField();
+          Instant t = rec.getTime();
+          long ts = t != null ? t.toEpochMilli() : at.toEpochMilli();
+          Object q = rec.getValueByKey("quality");
+          String quality = q != null ? String.valueOf(q) : "Uncertain";
+          com.webscada.server.model.TagValue row =
+              new com.webscada.server.model.TagValue(id, rec.getValue(), quality, ts);
+          com.webscada.server.model.TagValue prev = best.get(id);
+          if (prev == null) {
+            best.put(id, row);
+            continue;
+          }
+          boolean prefer =
+              ("value".equals(field) && prev.timestamp() <= ts) || (prev.timestamp() < ts);
+          if (prefer) best.put(id, row);
+        }
+      }
+    }
+    return new ArrayList<>(best.values());
+  }
+
   private static Instant resolveInstant(String expr, Instant fallback) {
     if (expr == null || expr.isBlank() || "now()".equals(expr)) return fallback;
     String s = expr.trim();

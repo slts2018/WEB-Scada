@@ -9,6 +9,7 @@ import { isLiveEchartWidget, sampleLiveEchartWidget } from '@/shared/runtime/bin
 import { releaseChartsOnPageChange } from '@/shared/runtime/chartPageCleanup'
 import { useProjectStore } from '@/stores/project'
 import { useTagStore } from '@/stores/tag'
+import { usePlaybackStore } from '@/stores/playback'
 
 let users = 0
 let stopListen: (() => void) | null = null
@@ -33,6 +34,11 @@ function collectLiveEchartWidgets(): Array<{ pageId: string; widget: Widget2D }>
 }
 
 function tick(): void {
+  try {
+    if (usePlaybackStore().active) return
+  } catch {
+    /* pinia not ready */
+  }
   const tags = useTagStore()
   const project = useProjectStore()
   const items = collectLiveEchartWidgets()
