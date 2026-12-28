@@ -333,7 +333,7 @@ export const useTagStore = defineStore('tag', () => {
         changed.push(meta.tagId)
       }
       if (changed.length) notify(changed)
-    }, 50)
+    }, 25)
   }
 
   async function refreshAlarmHistory() {

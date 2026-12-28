@@ -631,7 +631,7 @@ public class TagRuntimeService {
 
 
 
-  @Scheduled(fixedRate = 50)
+  @Scheduled(fixedRate = 25)
   public void tick() {
     long nowMs = System.currentTimeMillis();
     if (nowMs - lastDeviceRefresh > 1_000) {

@@ -80,7 +80,7 @@ public class Mcd4000PollService {
     return c;
   }
 
-  @Scheduled(fixedDelay = 50)
+  @Scheduled(fixedDelay = 25)
   public void poll() {
     if (!props.getMcd4000().isEnabled()) return;
     if (!busy.compareAndSet(false, true)) return;

@@ -65,7 +65,7 @@ public class OpcUaPollService {
     this.props = props;
   }
 
-  @Scheduled(fixedDelay = 50)
+  @Scheduled(fixedDelay = 25)
   public void poll() {
     if (!io.enabled()) return;
     if (!busy.compareAndSet(false, true)) return;
