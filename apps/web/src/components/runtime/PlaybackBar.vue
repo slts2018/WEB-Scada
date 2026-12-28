@@ -43,15 +43,37 @@ const controlsReady = computed(
   () => playback.active && !querying.value && queriedRange.value != null && !rangeChangedSinceQuery.value,
 )
 
-/** 面板拖动：相对默认位置的偏移。每次打开面板都重新放到画面中央，不记住上次拖动位置 */
+/** 面板拖动：相对默认位置的偏移。点回放打开面板时放到画面中央；从悬浮球打开时让「收起」落在球的位置 */
 const panelOffset = ref({ x: 0, y: 0 })
 const rootEl = ref<HTMLElement | null>(null)
 /** 点「收起」后面板隐藏，显示悬浮球；点悬浮球再打开面板。退出回放后悬浮球消失 */
 const collapsedToBall = ref(false)
 const ballPos = ref<{ x: number; y: number } | null>(null)
 let ballDrag: { startX: number; startY: number; originX: number; originY: number; moved: boolean } | null = null
+const BALL_SIZE = 56
+const collapseBtnEl = ref<HTMLElement | null>(null)
+/** 下一次打开面板是否来自点击悬浮球 */
+let openFromBall = false
+
+function clampBall(x: number, y: number): { x: number; y: number } {
+  const root = rootEl.value?.getBoundingClientRect()
+  const maxX = Math.max(0, (root?.width ?? window.innerWidth) - BALL_SIZE)
+  const maxY = Math.max(0, (root?.height ?? window.innerHeight) - BALL_SIZE)
+  return { x: Math.min(maxX, Math.max(0, x)), y: Math.min(maxY, Math.max(0, y)) }
+}
+
+/** 收起那一刻，把悬浮球中心放到「收起」文字中心（按当时的实际位置，面板拖到别处也一样） */
+function placeBallAtCollapseButton(): void {
+  const root = rootEl.value?.getBoundingClientRect()
+  const btn = collapseBtnEl.value?.getBoundingClientRect()
+  if (!root || !btn || btn.width <= 0) return
+  const cx = btn.left + btn.width / 2 - root.left
+  const cy = btn.top + btn.height / 2 - root.top
+  ballPos.value = clampBall(cx - BALL_SIZE / 2, cy - BALL_SIZE / 2)
+}
 
 function collapsePanel(): void {
+  placeBallAtCollapseButton()
   playback.closePanel()
   collapsedToBall.value = true
 }
@@ -81,6 +103,7 @@ function onBallUp(): void {
   window.removeEventListener('mousemove', onBallMove)
   window.removeEventListener('mouseup', onBallUp)
   if (!moved) {
+    openFromBall = true
     collapsedToBall.value = false
     playback.openPanel()
   }
@@ -116,6 +139,23 @@ async function centerPanel(): Promise<void> {
   panelOffset.value = {
     x: rr.left + rr.width / 2 - (pr.left + pr.width / 2),
     y: rr.top + rr.height / 2 - (pr.top + pr.height / 2),
+  }
+}
+/** 从悬浮球打开：平移面板，使「收起」文字中心落在悬浮球中心 */
+async function placePanelCollapseAtBall(): Promise<void> {
+  await nextTick()
+  const root = rootEl.value?.getBoundingClientRect()
+  const btn = collapseBtnEl.value?.getBoundingClientRect()
+  const ball = ballPos.value
+  if (!root || !btn || !ball || btn.width <= 0) {
+    await centerPanel()
+    return
+  }
+  const ballCx = root.left + ball.x + BALL_SIZE / 2
+  const ballCy = root.top + ball.y + BALL_SIZE / 2
+  panelOffset.value = {
+    x: panelOffset.value.x + (ballCx - (btn.left + btn.width / 2)),
+    y: panelOffset.value.y + (ballCy - (btn.top + btn.height / 2)),
   }
 }
 const dragging = ref(false)
@@ -209,7 +249,10 @@ watch(
   (open) => {
     if (open) {
       collapsedToBall.value = false
-      void centerPanel()
+      const fromBall = openFromBall
+      openFromBall = false
+      if (fromBall) void placePanelCollapseAtBall()
+      else void centerPanel()
     }
   },
 )
@@ -429,7 +472,7 @@ watch(
     >
       <div class="playback-panel-head" @mousedown="onDragStart">
         <strong>历史回放</strong>
-        <button type="button" class="link" @click="collapsePanel()">收起</button>
+        <button ref="collapseBtnEl" type="button" class="link" @click="collapsePanel()">收起</button>
       </div>
 
       <div class="row range-row">
