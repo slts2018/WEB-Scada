@@ -1,7 +1,8 @@
 /**
  * 运行端挂载后：为工程里所有 ECharts 折线/面积保持后台订阅，
- * 并在离开当前页时继续把实时点写入缓冲。
- * 否则回页时旧尾巴和新进页历史对不齐，会在缺口上画出一条斜线。
+ * 并在每次实时推送到达时立刻把点写入缓冲（含当前页、含 document.hidden）。
+ * 页面隐藏时只暂停重画；缓冲仍持续记点，恢复后曲线不断开。
+ * 切页后非当前页同样续点，避免回页时旧尾巴和新进页历史对不齐画出斜线。
  */
 import type { Widget2D } from '@web-scada/core'
 import { echartTagIds } from '@/shared/echart/content'
@@ -54,8 +55,9 @@ function tick(): void {
     if (page && page.type !== '3d') releaseChartsOnPageChange(page)
   }
   const getTag = (id: string) => tags.getValue(id)
-  for (const { pageId, widget } of items) {
-    if (pageId === active) continue
+  // 当前页也记：隐藏时重画被积压，若只靠 resolveWidgetVisual 会丢中间点。
+  // 可见时与 resolveWidgetVisual 双路径可能各调一次，feedTrendCurves 按时间戳去重。
+  for (const { widget } of items) {
     sampleLiveEchartWidget(widget, getTag)
   }
 }
@@ -66,7 +68,7 @@ export function retainLiveTrendSampling(): () => void {
   users += 1
   if (users === 1) {
     tick()
-    stopListen = tags.addListener(() => tick())
+    stopListen = tags.addImmediateListener(() => tick())
   }
   let released = false
   return () => {

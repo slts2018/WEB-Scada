@@ -62,7 +62,9 @@ export const useTagStore = defineStore('tag', () => {
   const playbackValues = ref<Record<string, TagValue>>({})
   const liveAlarmsBackup = ref<ActiveAlarm[] | null>(null)
   const listeners = new Set<TagListener>()
-  /** 同一帧内的多次推送合并成一次回调；页面隐藏时先积压，回到前台再刷新一次 */
+  /** 收到推送立刻回调（曲线记点等）；不走 rAF，页面隐藏时也照样触发 */
+  const immediateListeners = new Set<TagListener>()
+  /** 同一帧内的多次推送合并成一次回调；页面隐藏时先积压，回到前台再刷新一次（只影响重画，不影响记点） */
   let pendingNotify: Set<string> | null = null
   let notifyFlushQueued = false
   let removeNotifyVisibility: (() => void) | null = null
@@ -106,6 +108,14 @@ export const useTagStore = defineStore('tag', () => {
 
   function notify(changed: string[]) {
     if (!changed.length) return
+    // 先同步记点：隐藏时 rAF 不跑，若只积压 id，中间点会被 applyValues 覆盖丢掉
+    for (const listener of immediateListeners) {
+      try {
+        listener(changed)
+      } catch (err) {
+        console.error('[tag] immediate listener failed', err)
+      }
+    }
     if (!pendingNotify) pendingNotify = new Set()
     for (const id of changed) pendingNotify.add(id)
     scheduleNotifyFlush()
@@ -269,6 +279,12 @@ export const useTagStore = defineStore('tag', () => {
   function addListener(listener: TagListener) {
     listeners.add(listener)
     return () => listeners.delete(listener)
+  }
+
+  /** 推送到达时同步回调，页面隐藏也触发；用于曲线缓冲记点，不要做重画 */
+  function addImmediateListener(listener: TagListener) {
+    immediateListeners.add(listener)
+    return () => immediateListeners.delete(listener)
   }
 
   function stopMockStream() {
@@ -644,6 +660,7 @@ export const useTagStore = defineStore('tag', () => {
     setWatchSubscription,
     clearWatchSubscription,
     addListener,
+    addImmediateListener,
     hydrateFromServer,
     createTag,
     updateTag,
