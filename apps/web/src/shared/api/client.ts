@@ -298,6 +298,31 @@ export interface DbSettingsPublic {
     tokenSet: boolean
     tokenMasked: string
   }
+  retention?: {
+    historyDays: number
+    alarmDays: number
+    logDays: number
+  }
+}
+
+export interface StoragePathInfo {
+  path: string | null
+  running: boolean
+  managed: boolean
+}
+
+export interface StoragePathsSnapshot {
+  history: StoragePathInfo
+  mysql: StoragePathInfo
+  logs: StoragePathInfo
+}
+
+export interface StoragePathChangeResult {
+  ok: boolean
+  changed: boolean
+  from: string | null
+  to: string | null
+  error?: string
 }
 
 export interface DbStatusSnapshot {
@@ -316,6 +341,7 @@ export interface DbStatusSnapshot {
 export async function apiGetDatabaseSettings(): Promise<{
   settings: DbSettingsPublic
   status: DbStatusSnapshot
+  storagePaths?: StoragePathsSnapshot
 }> {
   return request('/settings/database')
 }
@@ -337,12 +363,24 @@ export async function apiSaveDatabaseSettings(body: {
     measurement: string
     required: boolean
   }>
+  retention?: Partial<{
+    historyDays: number
+    alarmDays: number
+    logDays: number
+  }>
+  storagePaths?: Partial<{
+    history: string
+    mysql: string
+    logs: string
+  }>
 }): Promise<{
   ok: boolean
   mysqlOk: boolean
   influxOk: boolean
   settings: DbSettingsPublic
   status: DbStatusSnapshot
+  storagePaths?: StoragePathsSnapshot
+  pathResults?: Partial<Record<'history' | 'mysql' | 'logs', StoragePathChangeResult>>
 }> {
   return request('/settings/database', {
     method: 'PUT',

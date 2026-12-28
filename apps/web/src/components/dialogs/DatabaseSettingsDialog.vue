@@ -30,6 +30,11 @@ const form = reactive({
     database: 'web_scada',
     fallbackToFile: true,
   },
+  retention: {
+    historyDays: 30,
+    alarmDays: 30,
+    logDays: 30,
+  },
   influx: {
     url: 'http://127.0.0.1:8086',
     token: '',
@@ -38,6 +43,24 @@ const form = reactive({
     measurement: 'tag_value',
     required: false,
   },
+})
+
+const paths = reactive({
+  history: '',
+  mysql: '',
+  logs: '',
+})
+
+const loadedPaths = reactive({
+  history: '',
+  mysql: '',
+  logs: '',
+})
+
+const pathManaged = reactive({
+  history: true,
+  mysql: true,
+  logs: true,
 })
 
 const hints = reactive({
@@ -65,6 +88,15 @@ async function load() {
     hints.mysqlPassword = res.settings.mysql.passwordSet
       ? `已配置（${res.settings.mysql.passwordMasked}），留空则不修改`
       : '尚未配置'
+    form.retention.historyDays = res.settings.retention?.historyDays ?? 30
+    form.retention.alarmDays = res.settings.retention?.alarmDays ?? 30
+    form.retention.logDays = res.settings.retention?.logDays ?? 30
+    for (const key of ['history', 'mysql', 'logs'] as const) {
+      const info = res.storagePaths?.[key]
+      paths[key] = info?.path ?? ''
+      loadedPaths[key] = paths[key]
+      pathManaged[key] = info ? info.managed : false
+    }
     hints.influxToken = res.settings.influx.tokenSet
       ? `已配置（${res.settings.influx.tokenMasked}），留空则不修改`
       : '尚未配置'
@@ -104,8 +136,30 @@ function payload() {
       required: form.influx.required,
       ...(form.influx.token ? { token: form.influx.token } : {}),
     },
+    retention: {
+      historyDays: Number(form.retention.historyDays),
+      alarmDays: Number(form.retention.alarmDays),
+      logDays: Number(form.retention.logDays),
+    },
+    storagePaths: changedPaths(),
   }
 }
+
+function changedPaths() {
+  const out: Partial<Record<'history' | 'mysql' | 'logs', string>> = {}
+  for (const key of ['history', 'mysql', 'logs'] as const) {
+    const next = paths[key].trim()
+    if (next && next !== loadedPaths[key]) out[key] = next
+  }
+  return out
+}
+
+function validDays(v: unknown) {
+  const n = Number(v)
+  return Number.isInteger(n) && n >= 1 && n <= 36500
+}
+
+const PATH_LABELS = { history: '历史数据存储路径', mysql: 'MySQL 数据存储路径', logs: '日志存储路径' } as const
 
 async function onTest() {
   testing.value = true
@@ -123,9 +177,21 @@ async function onTest() {
 }
 
 async function onSave() {
+  for (const v of [form.retention.historyDays, form.retention.alarmDays, form.retention.logDays]) {
+    if (!validDays(v)) {
+      ElMessage.error('保存时间必须是 1 到 36500 之间的整数天')
+      return
+    }
+  }
   saving.value = true
   try {
     const res = await apiSaveDatabaseSettings(payload())
+    for (const key of ['logs', 'mysql', 'history'] as const) {
+      const r = res.pathResults?.[key]
+      if (!r) continue
+      if (r.ok && r.changed) ElMessage.success(PATH_LABELS[key] + '已改为 ' + r.to)
+      else if (!r.ok) ElMessage.error(PATH_LABELS[key] + '修改失败：' + (r.error || '未知原因'))
+    }
     status.value = res.status
     if (res.mysqlOk) ElMessage.success('已保存并重连 MySQL')
     else ElMessage.warning(`MySQL 未就绪：${res.status.mysql.error || 'unknown'}`)
@@ -223,6 +289,63 @@ async function onSave() {
           <el-checkbox v-model="form.influx.required">启动时强制要求 Influx</el-checkbox>
         </label>
       </div>
+      <el-divider content-position="left">数据保存时间</el-divider>
+      <div class="grid three">
+        <label>
+          <span>历史数据保存时间（天）</span>
+          <el-input-number
+            v-model="form.retention.historyDays"
+            :min="1"
+            :max="36500"
+            :step="1"
+            :precision="0"
+            controls-position="right"
+          />
+        </label>
+        <label>
+          <span>报警保存时间（天）</span>
+          <el-input-number
+            v-model="form.retention.alarmDays"
+            :min="1"
+            :max="36500"
+            :step="1"
+            :precision="0"
+            controls-position="right"
+          />
+        </label>
+        <label>
+          <span>日志保存时间（天）</span>
+          <el-input-number
+            v-model="form.retention.logDays"
+            :min="1"
+            :max="36500"
+            :step="1"
+            :precision="0"
+            controls-position="right"
+          />
+        </label>
+      </div>
+      <p class="note">默认各保存 30 天。超过保存时间的历史点、报警事件和应用日志会被删除，每小时检查一次。</p>
+
+      <el-divider content-position="left">存储路径</el-divider>
+      <div class="grid">
+        <label class="wide">
+          <span>历史数据存储路径</span>
+          <el-input v-model="paths.history" :disabled="!pathManaged.history" placeholder="当前历史数据目录" />
+        </label>
+        <label class="wide">
+          <span>MySQL 数据存储路径</span>
+          <el-input v-model="paths.mysql" :disabled="!pathManaged.mysql" placeholder="当前 MySQL 数据目录" />
+        </label>
+        <label class="wide">
+          <span>日志存储路径</span>
+          <el-input v-model="paths.logs" placeholder="当前日志目录" />
+        </label>
+      </div>
+      <p class="note">
+        显示的是当前实际使用的目录。修改后保存，会把该目录里已有的数据迁到新目录，再让对应服务改用新目录；迁移失败则继续使用原目录并提示原因。
+        修改 MySQL 数据存储路径会一起搬走其中的报警事件、工程、变量、设备和发布数据。迁移期间 MySQL 或 InfluxDB 会短暂停止。
+      </p>
     </div>
 
     <template #footer>
@@ -249,6 +372,17 @@ async function onSave() {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px 16px;
+}
+
+.grid.three {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--scada-muted);
 }
 
 label {

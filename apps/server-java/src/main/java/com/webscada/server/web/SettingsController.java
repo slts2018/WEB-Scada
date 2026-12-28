@@ -4,6 +4,7 @@ import com.webscada.server.db.InfluxHolder;
 import com.webscada.server.db.MysqlBootstrap;
 import com.webscada.server.model.ApiError;
 import com.webscada.server.service.DatabaseSettingsService;
+import com.webscada.server.service.StorageAdminService;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
@@ -18,25 +19,49 @@ public class SettingsController {
   private final DatabaseSettingsService settings;
   private final MysqlBootstrap mysql;
   private final InfluxHolder influx;
+  private final StorageAdminService storage;
 
   public SettingsController(
-      DatabaseSettingsService settings, MysqlBootstrap mysql, InfluxHolder influx) {
+      DatabaseSettingsService settings,
+      MysqlBootstrap mysql,
+      InfluxHolder influx,
+      StorageAdminService storage) {
     this.settings = settings;
     this.mysql = mysql;
     this.influx = influx;
+    this.storage = storage;
   }
 
   @GetMapping("/api/settings/database")
   public Map<String, Object> get() {
-    return Map.of("settings", settings.publicSettings(), "status", settings.status());
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("settings", settings.publicSettings());
+    out.put("status", settings.status());
+    out.put("storagePaths", storage.currentPaths());
+    out.put("lastCleanup", storage.lastCleanup());
+    return out;
   }
 
   @PutMapping("/api/settings/database")
   public ResponseEntity<?> put(@RequestBody Map<String, Object> body) throws Exception {
-    if (body == null || (!body.containsKey("mysql") && !body.containsKey("influx"))) {
+    if (body == null
+        || (!body.containsKey("mysql")
+            && !body.containsKey("influx")
+            && !body.containsKey("retention")
+            && !body.containsKey("storagePaths"))) {
       return ResponseEntity.badRequest().body(ApiError.of("invalid_settings_body"));
     }
+    String retentionError = DatabaseSettingsService.validateRetention(body);
+    if (retentionError != null) {
+      return ResponseEntity.badRequest().body(ApiError.of(retentionError));
+    }
     settings.applyUpdate(body);
+    Map<String, Object> pathResults = Map.of();
+    if (body.get("storagePaths") instanceof Map<?, ?> sp) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> req = (Map<String, Object>) sp;
+      pathResults = storage.applyPathChanges(req);
+    }
     settings.savePersisted();
     boolean mysqlOk = settings.reinitMysql();
     boolean influxOk = settings.reinitInflux();
@@ -47,6 +72,11 @@ public class SettingsController {
     out.put("influxOk", influxOk);
     out.put("settings", settings.publicSettings());
     out.put("status", settings.status());
+    out.put("pathResults", pathResults);
+    out.put("storagePaths", storage.currentPaths());
+    if (body.containsKey("retention")) {
+      out.put("cleanup", storage.cleanupNow());
+    }
     return ResponseEntity.ok(out);
   }
 

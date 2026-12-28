@@ -130,6 +130,18 @@ function Ensure-InfluxDB {
   $cacheRoot = Join-Path $env:LOCALAPPDATA 'WebScada\cache'
   New-Item -ItemType Directory -Path $cacheRoot -Force | Out-Null
   $dataDir = Join-Path $InstallDir 'data'
+  # 设计端「数据库配置」改过历史数据存储路径时，storage-data-dir.txt 记录新目录。
+  $pointer = Join-Path $InstallDir 'storage-data-dir.txt'
+  if (Test-Path $pointer) {
+    $saved = (Get-Content $pointer -Raw -Encoding UTF8)
+    if ($saved) { $saved = $saved.Trim().TrimStart([char]0xFEFF) }
+    if ($saved) {
+      if (-not (Test-Path (Join-Path $saved 'influxd.bolt'))) {
+        throw "configured InfluxDB data dir missing: $saved (see $pointer)"
+      }
+      $dataDir = $saved
+    }
+  }
   New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
 
   $daemon = Find-Influxd $InstallDir

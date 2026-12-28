@@ -33,7 +33,7 @@ public class AppLogService {
       DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS Z").withZone(ZONE);
   private static final Set<String> LEVELS = Set.of("info", "success", "warn", "error");
 
-  private final Path file;
+  private Path file;
   private final ArrayDeque<LogItem> buffer = new ArrayDeque<>();
   private final Object lock = new Object();
 
@@ -47,7 +47,129 @@ public class AppLogService {
   }
 
   public Path getFilePath() {
-    return file.toAbsolutePath().normalize();
+    synchronized (lock) {
+      return file.toAbsolutePath().normalize();
+    }
+  }
+
+  public Path getDirectory() {
+    return getFilePath().getParent();
+  }
+
+  /**
+   * 把当前日志文件（含轮转文件 web-scada.log.1）搬到新目录，之后写入新目录。
+   * 先复制并核对大小，再切换写入目录，最后删除原文件；任何一步失败都继续写原目录。
+   */
+  public void relocate(Path targetDir) throws IOException {
+    Path dest = targetDir.toAbsolutePath().normalize();
+    synchronized (lock) {
+      Path srcDir = file.toAbsolutePath().normalize().getParent();
+      if (srcDir.equals(dest)) return;
+      Files.createDirectories(dest);
+      String[] names = {"web-scada.log", "web-scada.log.1"};
+      for (String name : names) {
+        if (Files.exists(dest.resolve(name))) {
+          throw new IOException("目标目录已存在 " + name + "，为避免覆盖已停止迁移");
+        }
+      }
+      List<String> copied = new ArrayList<>();
+      try {
+        for (String name : names) {
+          Path src = srcDir.resolve(name);
+          if (!Files.isRegularFile(src)) continue;
+          Path dst = dest.resolve(name);
+          Files.copy(src, dst, StandardCopyOption.COPY_ATTRIBUTES);
+          if (Files.size(src) != Files.size(dst)) throw new IOException("复制 " + name + " 后大小不一致");
+          copied.add(name);
+        }
+      } catch (IOException e) {
+        for (String name : copied) {
+          try {
+            Files.deleteIfExists(dest.resolve(name));
+          } catch (IOException ignored) {
+          }
+        }
+        throw e;
+      }
+      file = dest.resolve("web-scada.log");
+      for (String name : copied) {
+        try {
+          Files.deleteIfExists(srcDir.resolve(name));
+        } catch (IOException ignored) {
+        }
+      }
+    }
+  }
+
+  /** 启动时切到已保存的日志目录（不搬文件；文件在保存时已经搬过）。目录不可用时保持当前目录。 */
+  public boolean useDirectory(Path dir) {
+    try {
+      Path dest = dir.toAbsolutePath().normalize();
+      Files.createDirectories(dest);
+      synchronized (lock) {
+        if (dest.equals(file.toAbsolutePath().normalize().getParent())) return true;
+        file = dest.resolve("web-scada.log");
+        buffer.clear();
+        loadFromFile();
+      }
+      return true;
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  /**
+   * 删除时间早于 cutoffMs 的日志行（当前文件和轮转文件）。无法解析时间的行保留。
+   * 返回删除的行数。
+   */
+  public int deleteOlderThan(long cutoffMs) throws IOException {
+    synchronized (lock) {
+      int removed = 0;
+      Path current = file.toAbsolutePath().normalize();
+      removed += purgeFile(current, cutoffMs);
+      removed += purgeFile(current.resolveSibling("web-scada.log.1"), cutoffMs);
+      if (removed > 0) {
+        buffer.removeIf(it -> it.time() < cutoffMs);
+      }
+      return removed;
+    }
+  }
+
+  private static int purgeFile(Path f, long cutoffMs) throws IOException {
+    if (!Files.isRegularFile(f)) return 0;
+    List<String> lines = Files.readAllLines(f, StandardCharsets.UTF_8);
+    List<String> kept = new ArrayList<>(lines.size());
+    int removed = 0;
+    for (String line : lines) {
+      Long ts = lineTime(line);
+      if (ts != null && ts < cutoffMs) {
+        removed++;
+        continue;
+      }
+      kept.add(line);
+    }
+    if (removed == 0) return 0;
+    Path tmp = f.resolveSibling(f.getFileName() + ".purge-tmp");
+    StringBuilder sb = new StringBuilder();
+    for (String line : kept) sb.append(line).append(System.lineSeparator());
+    Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8);
+    try {
+      Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    } catch (IOException e) {
+      Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING);
+    }
+    return removed;
+  }
+
+  private static Long lineTime(String line) {
+    if (line == null || line.isBlank()) return null;
+    String[] parts = line.split("\t", 4);
+    if (parts.length < 4) return null;
+    try {
+      return Instant.from(FMT.parse(parts[0].trim())).toEpochMilli();
+    } catch (Exception e) {
+      return null;
+    }
   }
 
   public LogItem append(String id, Long time, String level, String source, String message) {

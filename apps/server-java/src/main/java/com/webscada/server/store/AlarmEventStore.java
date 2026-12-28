@@ -115,6 +115,32 @@ public class AlarmEventStore {
     }
   }
 
+  /** 删除事件时间早于 cutoffMs 的报警事件。只删 alarm_events 里的事件，不动报警配置。返回删除条数。 */
+  public int deleteOlderThan(long cutoffMs) throws IOException {
+    if (mysql.isReady()) {
+      // 分批删除，避免一次删几十万行导致连接超时。
+      int total = 0;
+      while (true) {
+        int n =
+            mysql
+                .jdbc()
+                .update("DELETE FROM alarm_events WHERE event_at < ? LIMIT 20000", cutoffMs);
+        total += n;
+        if (n < 20000) return total;
+      }
+    }
+    if (!props.getMysql().isFallbackToFile()) return 0;
+    if (!java.nio.file.Files.isRegularFile(file)) return 0;
+    List<AlarmEvent> items = new ArrayList<>(readFile());
+    List<AlarmEvent> kept = new ArrayList<>();
+    for (AlarmEvent e : items) {
+      if (e.eventAt() >= cutoffMs) kept.add(e);
+    }
+    int removed = items.size() - kept.size();
+    if (removed > 0) JsonFiles.write(file, kept);
+    return removed;
+  }
+
   private List<AlarmEvent> readFile() throws IOException {
     AlarmEvent[] arr = JsonFiles.read(file, AlarmEvent[].class);
     if (arr == null) return List.of();

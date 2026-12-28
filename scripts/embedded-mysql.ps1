@@ -117,6 +117,17 @@ function Ensure-MariaDB {
   $mysqld = Join-Path $InstallDir 'bin\mysqld.exe'
   $mysqlExe = Join-Path $InstallDir 'bin\mysql.exe'
   $dataDir = Join-Path $InstallDir 'data'
+  # 设计端「数据库配置」改过 MySQL 数据存储路径时，storage-data-dir.txt 记录新目录。
+  $pointer = Join-Path $InstallDir 'storage-data-dir.txt'
+  $customData = $false
+  if (Test-Path $pointer) {
+    $saved = (Get-Content $pointer -Raw -Encoding UTF8)
+    if ($saved) { $saved = $saved.Trim().TrimStart([char]0xFEFF) }
+    if ($saved) {
+      $dataDir = $saved
+      $customData = $true
+    }
+  }
   $cacheRoot = Join-Path $env:LOCALAPPDATA 'WebScada\cache'
   New-Item -ItemType Directory -Path $cacheRoot -Force | Out-Null
 
@@ -144,6 +155,10 @@ function Ensure-MariaDB {
   }
 
   if (-not (Test-Path $mysqld)) { throw "mysqld missing: $mysqld" }
+
+  if ($customData -and -not (Test-Path (Join-Path $dataDir 'mysql'))) {
+    throw "configured MySQL datadir missing: $dataDir (see $pointer)"
+  }
 
   $ini = Write-MyIni -InstallDir $InstallDir -DataDir $dataDir -PortNum $PortNum
 

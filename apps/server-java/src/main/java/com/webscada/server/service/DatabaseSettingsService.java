@@ -8,6 +8,8 @@ import com.webscada.server.store.DeviceFileStore;
 import com.webscada.server.store.JsonFiles;
 import com.webscada.server.store.TagFileStore;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -25,6 +27,17 @@ public class DatabaseSettingsService {
   private final DeviceFileStore devices;
   private final TagFileStore tags;
   private final TagRuntimeService runtime;
+  private final AppLogService appLogs;
+
+  public static final int DEFAULT_RETENTION_DAYS = 30;
+  public static final int MAX_RETENTION_DAYS = 36500;
+
+  private volatile int historyRetentionDays = DEFAULT_RETENTION_DAYS;
+  private volatile int alarmRetentionDays = DEFAULT_RETENTION_DAYS;
+  private volatile int logRetentionDays = DEFAULT_RETENTION_DAYS;
+  private volatile String historyPath;
+  private volatile String mysqlPath;
+  private volatile String logsPath;
 
   public DatabaseSettingsService(
       ScadaProperties props,
@@ -33,7 +46,8 @@ public class DatabaseSettingsService {
       InfluxHolder influx,
       DeviceFileStore devices,
       TagFileStore tags,
-      TagRuntimeService runtime) {
+      TagRuntimeService runtime,
+      AppLogService appLogs) {
     this.props = props;
     this.paths = paths;
     this.mysql = mysql;
@@ -41,6 +55,67 @@ public class DatabaseSettingsService {
     this.devices = devices;
     this.tags = tags;
     this.runtime = runtime;
+    this.appLogs = appLogs;
+  }
+
+  public int getHistoryRetentionDays() {
+    return historyRetentionDays;
+  }
+
+  public int getAlarmRetentionDays() {
+    return alarmRetentionDays;
+  }
+
+  public int getLogRetentionDays() {
+    return logRetentionDays;
+  }
+
+  public void setHistoryPath(String p) {
+    historyPath = p;
+  }
+
+  public void setMysqlPath(String p) {
+    mysqlPath = p;
+  }
+
+  public void setLogsPath(String p) {
+    logsPath = p;
+  }
+
+  /** 校验保存时间：必须是 1 到 36500 之间的整数天。返回错误说明，合法时返回 null。 */
+  public static String validateRetention(Map<String, Object> body) {
+    if (!(body.get("retention") instanceof Map<?, ?> m)) return null;
+    for (String key : new String[] {"historyDays", "alarmDays", "logDays"}) {
+      if (!m.containsKey(key)) continue;
+      Integer d = parseDays(m.get(key));
+      if (d == null) return "保存时间必须是 1 到 " + MAX_RETENTION_DAYS + " 之间的整数天";
+    }
+    return null;
+  }
+
+  private static Integer parseDays(Object v) {
+    if (v == null) return null;
+    double d;
+    try {
+      d = v instanceof Number n ? n.doubleValue() : Double.parseDouble(String.valueOf(v).trim());
+    } catch (Exception e) {
+      return null;
+    }
+    if (d != Math.floor(d) || d < 1 || d > MAX_RETENTION_DAYS) return null;
+    return (int) d;
+  }
+
+  private void applyRetentionMap(Map<?, ?> m) {
+    Integer d;
+    if (m.containsKey("historyDays") && (d = parseDays(m.get("historyDays"))) != null) historyRetentionDays = d;
+    if (m.containsKey("alarmDays") && (d = parseDays(m.get("alarmDays"))) != null) alarmRetentionDays = d;
+    if (m.containsKey("logDays") && (d = parseDays(m.get("logDays"))) != null) logRetentionDays = d;
+  }
+
+  private static String strOrNull(Object v) {
+    if (v == null) return null;
+    String s = String.valueOf(v).trim();
+    return s.isEmpty() ? null : s;
   }
 
   @SuppressWarnings("unchecked")
@@ -51,6 +126,18 @@ public class DatabaseSettingsService {
       if (saved == null) return;
       if (saved.get("mysql") instanceof Map<?, ?> m) applyMysqlMap((Map<String, Object>) m, false);
       if (saved.get("influx") instanceof Map<?, ?> m) applyInfluxMap((Map<String, Object>) m, false);
+      if (saved.get("retention") instanceof Map<?, ?> m) applyRetentionMap(m);
+      if (saved.get("storagePaths") instanceof Map<?, ?> m) {
+        historyPath = strOrNull(m.get("history"));
+        mysqlPath = strOrNull(m.get("mysql"));
+        logsPath = strOrNull(m.get("logs"));
+      }
+      if (logsPath != null) {
+        Path dir = Paths.get(logsPath);
+        if (!appLogs.useDirectory(dir)) {
+          log.warn("saved log directory unavailable, keep {}: {}", appLogs.getDirectory(), logsPath);
+        }
+      }
     } catch (Exception e) {
       log.warn("load db-settings.json failed: {}", e.toString());
     }
@@ -75,6 +162,16 @@ public class DatabaseSettingsService {
     influxMap.put("required", props.getInflux().isRequired());
     payload.put("mysql", mysql);
     payload.put("influx", influxMap);
+    Map<String, Object> retention = new LinkedHashMap<>();
+    retention.put("historyDays", historyRetentionDays);
+    retention.put("alarmDays", alarmRetentionDays);
+    retention.put("logDays", logRetentionDays);
+    payload.put("retention", retention);
+    Map<String, Object> storage = new LinkedHashMap<>();
+    if (historyPath != null) storage.put("history", historyPath);
+    if (mysqlPath != null) storage.put("mysql", mysqlPath);
+    if (logsPath != null) storage.put("logs", logsPath);
+    payload.put("storagePaths", storage);
     JsonFiles.write(paths.getSettingsFile(), payload);
   }
 
@@ -89,6 +186,7 @@ public class DatabaseSettingsService {
       Map<String, Object> influxMap = (Map<String, Object>) m;
       applyInfluxMap(influxMap, true);
     }
+    if (body.get("retention") instanceof Map<?, ?> m) applyRetentionMap(m);
   }
 
   private void applyMysqlMap(Map<String, Object> m, boolean skipEmptySecrets) {
@@ -162,7 +260,16 @@ public class DatabaseSettingsService {
     influxMap.put("tokenSet", props.getInflux().getToken() != null && !props.getInflux().getToken().isBlank());
     influxMap.put("tokenMasked", mask(props.getInflux().getToken()));
 
-    return Map.of("mysql", mysql, "influx", influxMap);
+    Map<String, Object> retention = new LinkedHashMap<>();
+    retention.put("historyDays", historyRetentionDays);
+    retention.put("alarmDays", alarmRetentionDays);
+    retention.put("logDays", logRetentionDays);
+
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("mysql", mysql);
+    out.put("influx", influxMap);
+    out.put("retention", retention);
+    return out;
   }
 
   public Map<String, Object> status() {
