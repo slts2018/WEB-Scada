@@ -101,6 +101,23 @@ public class AlarmFileStore {
     return out;
   }
 
+  /** 全部配置删除记录，供回放按原始点在本地按时刻判断配置是否还在。 */
+  public synchronized List<Map<String, Object>> listTombstones() {
+    if (!mysql.isReady()) return List.of();
+    List<Map<String, Object>> out = new ArrayList<>();
+    mysql
+        .jdbc()
+        .query(
+            "SELECT alarm_id, deleted_at FROM tag_alarm_tombstones ORDER BY deleted_at",
+            rs -> {
+              Map<String, Object> row = new HashMap<>();
+              row.put("alarmId", rs.getString("alarm_id"));
+              row.put("deletedAt", rs.getLong("deleted_at"));
+              out.add(row);
+            });
+    return out;
+  }
+
   public synchronized void recordTombstone(String alarmId, long deletedAt) {
     if (alarmId == null || alarmId.isBlank() || deletedAt <= 0 || !mysql.isReady()) return;
     mysql

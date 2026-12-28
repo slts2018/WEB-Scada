@@ -62,6 +62,10 @@ public class PlaybackController {
     body.put("at", at);
     body.put("values", values);
     body.put("alarms", active);
+    // 附加只读字段：当前配置的创建时间，以及全部删除记录。
+    // 按原始点播放时前端据此套用与 configAliveAt 相同的判断，不改变 values/alarms。
+    body.put("alarmConfigCreatedAt", alarms.createdAtById());
+    body.put("alarmTombstones", alarms.listTombstones());
     return ResponseEntity.ok(body);
   }
 

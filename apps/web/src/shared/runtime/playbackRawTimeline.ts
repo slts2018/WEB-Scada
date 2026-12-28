@@ -1,4 +1,4 @@
-import { apiQueryTagHistory, apiListAlarmEvents } from '@/shared/api/client'
+import { apiQueryTagHistory, apiListAlarmEvents, apiPlaybackSnapshot } from '@/shared/api/client'
 import type { ActiveAlarm, AlarmEvent, AlarmLevel, TagValue } from '@web-scada/core'
 
 /**
@@ -21,6 +21,10 @@ let timeline: number[] = []
 const curves = new Map<string, PlaybackRawCurve>()
 /** 回放区间内的报警事件（按时间升序），用于本地重建活动表 */
 let alarmEvents: AlarmEvent[] = []
+/** 当前仍存在的报警配置 created_at */
+let alarmConfigCreatedAt: Record<string, number> = {}
+/** 全部删除记录 */
+let alarmTombstones: Array<{ alarmId: string; deletedAt: number }> = []
 let loadGen = 0
 
 export function playbackRawTimeline(): readonly number[] {
@@ -37,6 +41,8 @@ export function clearPlaybackRawData(): void {
   timeline = []
   curves.clear()
   alarmEvents = []
+  alarmConfigCreatedAt = {}
+  alarmTombstones = []
 }
 
 function asTagValue(
@@ -127,9 +133,24 @@ function parseValue(text: string | null | undefined): TagValue['value'] {
   return Number.isFinite(n) ? n : text
 }
 
+/** 与服务端 PlaybackController.configAliveAt 相同：删除后且尚未重建的配置不显示。 */
+function configAliveAt(alarmId: string, at: number): boolean {
+  const created = alarmConfigCreatedAt[alarmId]
+  let deleted: number | null = null
+  for (const row of alarmTombstones) {
+    if (!row || row.alarmId !== alarmId) continue
+    if (!(row.deletedAt <= at)) continue
+    if (deleted == null || row.deletedAt > deleted) deleted = row.deletedAt
+  }
+  if (created != null && created <= at) {
+    return deleted == null || created > deleted
+  }
+  if (deleted != null) return false
+  return true
+}
+
 /**
- * 按 event_at <= at 的 raise/clear/ack 重建活动报警（与服务端回放快照同思路；
- * 删除 tombstone 仍以拖进度条时的服务端快照为准）。
+ * 按 event_at <= at 的 raise/clear/ack 重建活动报警，并按配置创建时间和删除记录隐藏已删配置。
  */
 export function playbackRawAlarmsAt(at: number): ActiveAlarm[] {
   const tAt = Math.round(at)
@@ -194,6 +215,7 @@ export function playbackRawAlarmsAt(at: number): ActiveAlarm[] {
   for (const [alarmId, t] of tracks) {
     if (!t.seen) continue
     if (!t.active && t.acked) continue
+    if (!configAliveAt(alarmId, tAt)) continue
     const level: AlarmLevel =
       t.level === 'info' || t.level === 'fault' || t.level === 'alarm' ? t.level : 'alarm'
     out.push({
@@ -291,6 +313,8 @@ export async function loadPlaybackRawData(
   const alarmPromise = apiListAlarmEvents({ to: Math.round(to), limit: 5000 }).catch(
     () => ({ items: [] as AlarmEvent[] }),
   )
+  // 一次取回配置创建时间和删除记录，播放步进不再为报警打快照
+  const metaPromise = apiPlaybackSnapshot({ at: Math.round(to), tagIds: [] }).catch(() => null)
 
   const chunks: string[][] = []
   for (let i = 0; i < ids.length; i += 8) chunks.push(ids.slice(i, i + 8))
@@ -341,6 +365,10 @@ export async function loadPlaybackRawData(
   curves.clear()
   for (const [k, v] of nextCurves) curves.set(k, v)
   alarmEvents = events
+  const meta = await metaPromise
+  if (my !== loadGen) return { times: [], tagCount: 0, pointCount: 0 }
+  alarmConfigCreatedAt = meta?.alarmConfigCreatedAt ? { ...meta.alarmConfigCreatedAt } : {}
+  alarmTombstones = Array.isArray(meta?.alarmTombstones) ? meta!.alarmTombstones!.slice() : []
   return { times, tagCount: nextCurves.size, pointCount }
 }
 

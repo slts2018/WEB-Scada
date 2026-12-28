@@ -535,6 +535,10 @@ export interface PlaybackSnapshot {
   at: number
   values: TagValue[]
   alarms: ActiveAlarm[]
+  /** 当前仍存在的报警配置 created_at。旧服务端可能没有这个字段。 */
+  alarmConfigCreatedAt?: Record<string, number>
+  /** 全部报警配置删除记录。旧服务端可能没有这个字段。 */
+  alarmTombstones?: Array<{ alarmId: string; deletedAt: number }>
 }
 
 /** Project playback snapshot: last point at/before at; tags without history are omitted. */
