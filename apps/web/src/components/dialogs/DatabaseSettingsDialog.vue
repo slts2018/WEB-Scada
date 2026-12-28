@@ -2,7 +2,9 @@
 import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
+  ApiError,
   apiGetDatabaseSettings,
+  apiPickFolder,
   apiSaveDatabaseSettings,
   apiTestDatabaseSettings,
   type DbStatusSnapshot,
@@ -16,6 +18,11 @@ const emit = defineEmits<{
   'update:modelValue': [boolean]
 }>()
 
+type SettingsTab = 'mysql' | 'influx' | 'retention' | 'paths'
+type PathKey = 'history' | 'mysql' | 'logs'
+
+const activeTab = ref<SettingsTab>('mysql')
+const picking = ref<PathKey | null>(null)
 const loading = ref(false)
 const saving = ref(false)
 const testing = ref(false)
@@ -110,7 +117,10 @@ async function load() {
 watch(
   () => props.modelValue,
   (open) => {
-    if (open) void load()
+    if (open) {
+      activeTab.value = 'mysql'
+      void load()
+    }
   },
 )
 
@@ -161,6 +171,28 @@ function validDays(v: unknown) {
 
 const PATH_LABELS = { history: '历史数据存储路径', mysql: 'MySQL 数据存储路径', logs: '日志存储路径' } as const
 
+function pickerError(e: unknown) {
+  if (e instanceof ApiError && e.body && typeof e.body === 'object' && 'error' in e.body) {
+    const msg = (e.body as { error?: unknown }).error
+    if (typeof msg === 'string' && msg) return msg
+  }
+  return '无法打开目录选择窗口，请确认后端已启动并已更新'
+}
+
+async function pickPath(key: PathKey) {
+  if (picking.value) return
+  picking.value = key
+  try {
+    const res = await apiPickFolder({ initial: paths[key].trim(), title: '选择' + PATH_LABELS[key] })
+    // 取消时不改输入框；选中后只填回输入框，仍需点「保存并重连」才会迁移。
+    if (!res.cancelled && res.path) paths[key] = res.path
+  } catch (e) {
+    ElMessage.error(pickerError(e))
+  } finally {
+    picking.value = null
+  }
+}
+
 async function onTest() {
   testing.value = true
   try {
@@ -179,6 +211,7 @@ async function onTest() {
 async function onSave() {
   for (const v of [form.retention.historyDays, form.retention.alarmDays, form.retention.logDays]) {
     if (!validDays(v)) {
+      activeTab.value = 'retention'
       ElMessage.error('保存时间必须是 1 到 36500 之间的整数天')
       return
     }
@@ -226,126 +259,141 @@ async function onSave() {
         <el-tag size="small" type="info">存储：{{ status?.storage || '-' }}</el-tag>
       </div>
 
-      <el-divider content-position="left">MySQL（配置库）</el-divider>
-      <div class="grid">
-        <label>
-          <span>主机</span>
-          <el-input v-model="form.mysql.host" />
-        </label>
-        <label>
-          <span>端口</span>
-          <el-input-number v-model="form.mysql.port" :min="1" :max="65535" controls-position="right" />
-        </label>
-        <label>
-          <span>用户</span>
-          <el-input v-model="form.mysql.user" />
-        </label>
-        <label>
-          <span>密码</span>
-          <el-input
-            v-model="form.mysql.password"
-            type="password"
-            show-password
-            :placeholder="hints.mysqlPassword"
-          />
-        </label>
-        <label class="wide">
-          <span>数据库</span>
-          <el-input v-model="form.mysql.database" />
-        </label>
-        <label class="wide check">
-          <el-checkbox v-model="form.mysql.fallbackToFile">MySQL 不可用时回退本地文件</el-checkbox>
-        </label>
-      </div>
+      <el-tabs v-model="activeTab" class="settings-tabs">
+        <el-tab-pane label="配置库" name="mysql">
+          <div class="grid">
+            <label>
+              <span>主机</span>
+              <el-input v-model="form.mysql.host" />
+            </label>
+            <label>
+              <span>端口</span>
+              <el-input-number v-model="form.mysql.port" :min="1" :max="65535" controls-position="right" />
+            </label>
+            <label>
+              <span>用户</span>
+              <el-input v-model="form.mysql.user" />
+            </label>
+            <label>
+              <span>密码</span>
+              <el-input
+                v-model="form.mysql.password"
+                type="password"
+                show-password
+                :placeholder="hints.mysqlPassword"
+              />
+            </label>
+            <label class="wide">
+              <span>数据库</span>
+              <el-input v-model="form.mysql.database" />
+            </label>
+            <label class="wide check">
+              <el-checkbox v-model="form.mysql.fallbackToFile">MySQL 不可用时回退本地文件</el-checkbox>
+            </label>
+          </div>
 
-      <el-divider content-position="left">InfluxDB（时序数据）</el-divider>
-      <div class="grid">
-        <label class="wide">
-          <span>URL</span>
-          <el-input v-model="form.influx.url" placeholder="http://127.0.0.1:8086" />
-        </label>
-        <label class="wide">
-          <span>Token</span>
-          <el-input
-            v-model="form.influx.token"
-            type="password"
-            show-password
-            :placeholder="hints.influxToken"
-          />
-        </label>
-        <label>
-          <span>Org</span>
-          <el-input v-model="form.influx.org" />
-        </label>
-        <label>
-          <span>Bucket</span>
-          <el-input v-model="form.influx.bucket" />
-        </label>
-        <label>
-          <span>Measurement</span>
-          <el-input v-model="form.influx.measurement" />
-        </label>
-        <label class="check">
-          <el-checkbox v-model="form.influx.required">启动时强制要求 Influx</el-checkbox>
-        </label>
-      </div>
-      <el-divider content-position="left">数据保存时间</el-divider>
-      <div class="grid three">
-        <label>
-          <span>历史数据保存时间（天）</span>
-          <el-input-number
-            v-model="form.retention.historyDays"
-            :min="1"
-            :max="36500"
-            :step="1"
-            :precision="0"
-            controls-position="right"
-          />
-        </label>
-        <label>
-          <span>报警保存时间（天）</span>
-          <el-input-number
-            v-model="form.retention.alarmDays"
-            :min="1"
-            :max="36500"
-            :step="1"
-            :precision="0"
-            controls-position="right"
-          />
-        </label>
-        <label>
-          <span>日志保存时间（天）</span>
-          <el-input-number
-            v-model="form.retention.logDays"
-            :min="1"
-            :max="36500"
-            :step="1"
-            :precision="0"
-            controls-position="right"
-          />
-        </label>
-      </div>
-      <p class="note">默认各保存 30 天。超过保存时间的历史点、报警事件和应用日志会被删除，每小时检查一次。</p>
+        </el-tab-pane>
+        <el-tab-pane label="时序库" name="influx">
+          <div class="grid">
+            <label class="wide">
+              <span>URL</span>
+              <el-input v-model="form.influx.url" placeholder="http://127.0.0.1:8086" />
+            </label>
+            <label class="wide">
+              <span>Token</span>
+              <el-input
+                v-model="form.influx.token"
+                type="password"
+                show-password
+                :placeholder="hints.influxToken"
+              />
+            </label>
+            <label>
+              <span>Org</span>
+              <el-input v-model="form.influx.org" />
+            </label>
+            <label>
+              <span>Bucket</span>
+              <el-input v-model="form.influx.bucket" />
+            </label>
+            <label>
+              <span>Measurement</span>
+              <el-input v-model="form.influx.measurement" />
+            </label>
+            <label class="check">
+              <el-checkbox v-model="form.influx.required">启动时强制要求 Influx</el-checkbox>
+            </label>
+          </div>
+        </el-tab-pane>
+        <el-tab-pane label="保存时间" name="retention">
+          <div class="grid three">
+            <label>
+              <span>历史数据保存时间（天）</span>
+              <el-input-number
+                v-model="form.retention.historyDays"
+                :min="1"
+                :max="36500"
+                :step="1"
+                :precision="0"
+                controls-position="right"
+              />
+            </label>
+            <label>
+              <span>报警保存时间（天）</span>
+              <el-input-number
+                v-model="form.retention.alarmDays"
+                :min="1"
+                :max="36500"
+                :step="1"
+                :precision="0"
+                controls-position="right"
+              />
+            </label>
+            <label>
+              <span>日志保存时间（天）</span>
+              <el-input-number
+                v-model="form.retention.logDays"
+                :min="1"
+                :max="36500"
+                :step="1"
+                :precision="0"
+                controls-position="right"
+              />
+            </label>
+          </div>
+          <p class="note">默认各保存 30 天。超过保存时间的历史点、报警事件和应用日志会被删除，每小时检查一次。</p>
 
-      <el-divider content-position="left">存储路径</el-divider>
-      <div class="grid">
-        <label class="wide">
-          <span>历史数据存储路径</span>
-          <el-input v-model="paths.history" :disabled="!pathManaged.history" placeholder="当前历史数据目录" />
-        </label>
-        <label class="wide">
-          <span>MySQL 数据存储路径</span>
-          <el-input v-model="paths.mysql" :disabled="!pathManaged.mysql" placeholder="当前 MySQL 数据目录" />
-        </label>
-        <label class="wide">
-          <span>日志存储路径</span>
-          <el-input v-model="paths.logs" placeholder="当前日志目录" />
-        </label>
-      </div>
-      <p class="note">
-        显示的是当前实际使用的目录。修改后保存，会把该目录里已有的数据迁到新目录，再让对应服务改用新目录；迁移失败则继续使用原目录并提示原因。
-        修改 MySQL 数据存储路径会一起搬走其中的报警事件、工程、变量、设备和发布数据。迁移期间 MySQL 或 InfluxDB 会短暂停止。
-      </p>
+        </el-tab-pane>
+        <el-tab-pane label="存储路径" name="paths">
+          <div class="grid">
+            <label class="wide">
+              <span>历史数据存储路径</span>
+              <div class="path-row">
+                <el-input v-model="paths.history" :disabled="!pathManaged.history" placeholder="当前历史数据目录" />
+                <el-button :loading="picking === 'history'" :disabled="picking !== null || !pathManaged.history" @click="pickPath('history')">选择</el-button>
+              </div>
+            </label>
+            <label class="wide">
+              <span>MySQL 数据存储路径</span>
+              <div class="path-row">
+                <el-input v-model="paths.mysql" :disabled="!pathManaged.mysql" placeholder="当前 MySQL 数据目录" />
+                <el-button :loading="picking === 'mysql'" :disabled="picking !== null || !pathManaged.mysql" @click="pickPath('mysql')">选择</el-button>
+              </div>
+            </label>
+            <label class="wide">
+              <span>日志存储路径</span>
+              <div class="path-row">
+                <el-input v-model="paths.logs" placeholder="当前日志目录" />
+                <el-button :loading="picking === 'logs'" :disabled="picking !== null" @click="pickPath('logs')">选择</el-button>
+              </div>
+            </label>
+          </div>
+          <p class="note">
+            显示的是当前实际使用的目录。修改后保存，会把该目录里已有的数据迁到新目录，再让对应服务改用新目录；迁移失败则继续使用原目录并提示原因。
+            修改 MySQL 数据存储路径会一起搬走其中的报警事件、工程、变量、设备和发布数据。迁移期间 MySQL 或 InfluxDB 会短暂停止。
+          </p>
+        </el-tab-pane>
+      </el-tabs>
     </div>
 
     <template #footer>
@@ -376,6 +424,20 @@ async function onSave() {
 
 .grid.three {
   grid-template-columns: 1fr 1fr 1fr;
+}
+
+.path-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.path-row .el-input {
+  flex: 1;
+}
+
+.settings-tabs :deep(.el-tab-pane) {
+  padding-top: 4px;
 }
 
 .note {

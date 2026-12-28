@@ -4,6 +4,7 @@ import com.webscada.server.db.InfluxHolder;
 import com.webscada.server.db.MysqlBootstrap;
 import com.webscada.server.model.ApiError;
 import com.webscada.server.service.DatabaseSettingsService;
+import com.webscada.server.service.FolderPickerService;
 import com.webscada.server.service.StorageAdminService;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -20,16 +21,37 @@ public class SettingsController {
   private final MysqlBootstrap mysql;
   private final InfluxHolder influx;
   private final StorageAdminService storage;
+  private final FolderPickerService folderPicker;
 
   public SettingsController(
       DatabaseSettingsService settings,
       MysqlBootstrap mysql,
       InfluxHolder influx,
-      StorageAdminService storage) {
+      StorageAdminService storage,
+      FolderPickerService folderPicker) {
     this.settings = settings;
     this.mysql = mysql;
     this.influx = influx;
     this.storage = storage;
+    this.folderPicker = folderPicker;
+  }
+
+  /** 在后端所在电脑上弹出文件夹选择窗口。只返回选中的路径，不改动任何目录。 */
+  @PostMapping("/api/settings/database/pick-folder")
+  public ResponseEntity<?> pickFolder(@RequestBody(required = false) Map<String, Object> body) {
+    String initial = body != null && body.get("initial") instanceof String v ? v : "";
+    String title = body != null && body.get("title") instanceof String v ? v : "";
+    try {
+      FolderPickerService.PickResult r = folderPicker.pick(initial, title);
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("cancelled", r.cancelled());
+      out.put("path", r.path());
+      return ResponseEntity.ok(out);
+    } catch (FolderPickerService.PickerBusyException e) {
+      return ResponseEntity.status(409).body(ApiError.of("目录选择窗口已经打开，请先完成或取消"));
+    } catch (FolderPickerService.PickerUnavailableException e) {
+      return ResponseEntity.status(500).body(ApiError.of(e.getMessage()));
+    }
   }
 
   @GetMapping("/api/settings/database")

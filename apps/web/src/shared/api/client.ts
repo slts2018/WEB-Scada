@@ -412,6 +412,16 @@ export async function apiTestDatabaseSettings(body: {
   })
 }
 
+export async function apiPickFolder(body: {
+  initial?: string
+  title?: string
+}): Promise<{ cancelled: boolean; path: string | null }> {
+  return request('/settings/database/pick-folder', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
 export async function apiListTags(): Promise<{ items: TagMeta[]; values: TagValue[] }> {
   return request('/tags')
 }
