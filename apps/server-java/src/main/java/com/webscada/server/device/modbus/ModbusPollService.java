@@ -26,7 +26,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
@@ -34,7 +33,6 @@ import org.springframework.stereotype.Service;
  *
  * <p>默认：独立节拍调度（每个变量 {@code nextDue += scanPeriodMs}），采集组互斥，
  * 同一设备+同一扫描周期整组共拍采集（历史同一毫秒）。同一设备的请求在通信层串行排队。调度线程不做设备 IO。
- * {@code legacy}：全局 {@code fixedDelay=50} + 每设备单线程（回滚）。
  */
 @Service
 public class ModbusPollService {
@@ -46,14 +44,10 @@ public class ModbusPollService {
   private final TagRuntimeService runtime;
   private final ModbusTagIo io;
   private final ScadaProperties props;
-  private final AtomicBoolean legacyBusy = new AtomicBoolean(false);
   private final ModbusAcqLog acqLog = new ModbusAcqLog();
   private final ModbusDeviceHealth health = new ModbusDeviceHealth();
   /** deviceId → 上一轮是否在线（用于掉线/恢复 INFO） */
   private final ConcurrentHashMap<String, Boolean> lastOnline = new ConcurrentHashMap<>();
-  /** tagId 或探测键 → 上次发起读取的时间（仅 legacy） */
-  private final ConcurrentHashMap<String, Long> lastScanAt = new ConcurrentHashMap<>();
-  private final ConcurrentHashMap<String, DeviceWorker> workers = new ConcurrentHashMap<>();
   /** deviceId → 上一轮是否启用，用于启停采集事件（停用检查每轮都会跑，必须边沿触发）。 */
   private final ConcurrentHashMap<String, Boolean> lastEnabled = new ConcurrentHashMap<>();
   private final CommsEventLogService commsLog;
@@ -88,7 +82,6 @@ public class ModbusPollService {
 
   @PostConstruct
   public void startIndependent() {
-    if (props.getModbus().isLegacyScheduler()) return;
     if (!independentRunning.compareAndSet(false, true)) return;
     AtomicInteger groupSeq = new AtomicInteger();
     ThreadFactory groupTf =
@@ -131,22 +124,6 @@ public class ModbusPollService {
     log.info("modbus independent scheduler started (per-tag beat, group mutex, comm queue)");
   }
 
-  @Scheduled(fixedDelay = 50, initialDelay = 2500)
-  public void poll() {
-    if (!io.enabled()) return;
-    if (!props.getModbus().isLegacyScheduler()) {
-      return;
-    }
-    if (!legacyBusy.compareAndSet(false, true)) return;
-    try {
-      dispatchAll(true);
-    } catch (Exception e) {
-      acqLog.warn(log, "poll-loop", "modbus poll loop failed: {}", e.toString());
-    } finally {
-      legacyBusy.set(false);
-    }
-  }
-
   @PreDestroy
   public void shutdown() {
     independentRunning.set(false);
@@ -170,10 +147,6 @@ public class ModbusPollService {
       writeExec.shutdown();
     }
     commQueue.shutdown();
-    for (DeviceWorker w : workers.values()) {
-      w.shutdown();
-    }
-    workers.clear();
     groupLocks.clear();
   }
 
@@ -326,13 +299,6 @@ public class ModbusPollService {
     }
     pingDueNs.keySet().removeIf(id -> !liveIds.contains(id));
 
-    Set<String> knownWorkers = new HashSet<>(workers.keySet());
-    for (String id : knownWorkers) {
-      if (!liveIds.contains(id)) {
-        DeviceWorker w = workers.remove(id);
-        if (w != null) w.shutdown();
-      }
-    }
     Set<String> knownLocks = new HashSet<>(groupLocks.keySet());
     for (String key : knownLocks) {
       String devId = key.contains("|") ? key.substring(0, key.indexOf('|')) : key;
@@ -711,58 +677,6 @@ public class ModbusPollService {
     return new PendingWrite(meta, v, "Bad", timestamp);
   }
 
-  private void dispatchAll(boolean legacyInline) throws Exception {
-    List<DeviceMeta> all = devices.list();
-    Map<String, DeviceMeta> modbusDevs = new HashMap<>();
-    Set<String> disabledModbus = new HashSet<>();
-    for (DeviceMeta d : all) {
-      if (!ModbusTagIo.isModbusProtocol(d.protocol()) || d.deviceId() == null) continue;
-      if (d.enabled()) {
-        modbusDevs.put(d.deviceId(), d);
-        Boolean prevEn = lastEnabled.put(d.deviceId(), Boolean.TRUE);
-        if (prevEn == null) {
-          commsLog.deviceEnabledChanged(d, true);
-        } else if (!prevEn) {
-          commsLog.deviceEnabledChanged(d, true);
-        }
-      } else {
-        disabledModbus.add(d.deviceId());
-      }
-    }
-    applyDisabledDevices(disabledModbus);
-    if (modbusDevs.isEmpty()) {
-      pruneWorkers(Set.of());
-      return;
-    }
-
-    Map<String, List<TagMeta>> byDevice = new HashMap<>();
-    for (TagMeta meta : runtime.getMetas()) {
-      if (meta.deviceId() == null || !modbusDevs.containsKey(meta.deviceId())) continue;
-      if (ModbusAddress.parse(meta.address()) == null) continue;
-      byDevice.computeIfAbsent(meta.deviceId(), k -> new ArrayList<>()).add(meta);
-    }
-
-    pruneWorkers(modbusDevs.keySet());
-
-    for (DeviceMeta dev : modbusDevs.values()) {
-      String deviceId = dev.deviceId();
-      List<TagMeta> tags = byDevice.getOrDefault(deviceId, List.of());
-      if (legacyInline) {
-        pollOneDevice(dev, tags);
-      } else {
-        DeviceWorker worker = workers.computeIfAbsent(deviceId, id -> new DeviceWorker(id));
-        List<TagMeta> snapshot = List.copyOf(tags);
-        worker.tryRun(() -> pollOneDevice(dev, snapshot));
-      }
-    }
-  }
-
-  /** 设备停用后立刻丢掉连接，并把点标为 Bad（保持最后一值）。 */
-  private void applyDisabledDevices(Set<String> disabledIds) {
-    applyDisabledDeviceState(disabledIds);
-    markDisabledTagsBad(disabledIds);
-  }
-
   private void applyDisabledDeviceState(Set<String> disabledIds) {
     if (disabledIds == null || disabledIds.isEmpty()) return;
     for (String id : disabledIds) {
@@ -796,177 +710,6 @@ public class ModbusPollService {
     }
   }
 
-  private void pruneWorkers(Set<String> liveIds) {
-    Set<String> known = new HashSet<>(workers.keySet());
-    for (String id : known) {
-      if (!liveIds.contains(id)) {
-        DeviceWorker w = workers.remove(id);
-        if (w != null) w.shutdown();
-        health.clear(id);
-        lastOnline.remove(id);
-      }
-    }
-  }
-
-  private void pollOneDevice(DeviceMeta dev, List<TagMeta> tags) {
-    String deviceId = dev.deviceId();
-    long now = System.currentTimeMillis();
-    long t0 = now;
-    boolean trace = props.getModbus().isTrace();
-    long pingEvery = Math.max(1000L, props.getModbus().getPollMs());
-    long cooldownMs = props.getModbus().getDeviceCooldownMs();
-    int maxFail = props.getModbus().getMaxFailBeforeCooldown();
-
-    if (health.inCooldown(deviceId, now)) {
-      if (!tags.isEmpty()) {
-        List<TagMeta> due = collectDue(tags, now);
-        for (TagMeta meta : due) {
-          markBad(meta, now);
-        }
-        if (!due.isEmpty()) {
-          commsLog.rememberReason(deviceId, "设备冷却中");
-          noteOnline(deviceId, false, "cooldown " + health.cooldownRemainingMs(deviceId, now) + "ms");
-          io.reportOnline(
-              deviceId,
-              false,
-              withSide(dev, "冷却中 " + health.cooldownRemainingMs(deviceId, now) + "ms"));
-        }
-      }
-      return;
-    }
-
-    if (tags.isEmpty()) {
-      if (!scanDue("ping:" + deviceId, pingEvery, now)) return;
-      lastScanAt.put("ping:" + deviceId, now);
-      try {
-        io.pingDevice(dev);
-        health.onSuccess(deviceId);
-        noteOnline(deviceId, true, "connected (no tags)");
-        io.reportOnline(deviceId, true, withSide(dev, "已连接（无采集点）"));
-      } catch (Exception ex) {
-        io.invalidateOnError(deviceId, ex);
-        health.onFailure(deviceId, System.currentTimeMillis(), cooldownMs, maxFail);
-        noteOnline(deviceId, false, shortMsg(ex));
-        io.reportOnline(deviceId, false, ex.getMessage());
-      }
-      return;
-    }
-
-    List<TagMeta> due = collectDue(tags, now);
-    if (due.isEmpty()) return;
-
-    int ok = 0;
-    int fail = 0;
-    String lastErr = null;
-    boolean needReset = false;
-    ModbusTagIo.BatchRead batch = null;
-    try {
-      batch = io.readBatch(dev, due);
-      List<ModbusTagIo.ReadOk> results = batch.values();
-      for (int i = 0; i < due.size(); i++) {
-        TagMeta meta = due.get(i);
-        try {
-          ModbusTagIo.ReadOk r = results.get(i);
-          if ("Bad".equals(r.quality())) {
-            fail++;
-            lastErr = "no reply";
-            markBad(meta, now);
-            acqLog.warn(
-                log,
-                "read:" + meta.tagId(),
-                "modbus read fail device={} tag={} addr={} err={}",
-                deviceId,
-                meta.tagId(),
-                meta.address(),
-                lastErr);
-            continue;
-          }
-          Object v = coerce(meta.dataType(), r.value());
-          runtime.setTagValue(meta.tagId(), v, r.quality(), now);
-          ok++;
-          if (trace && log.isDebugEnabled()) {
-            log.debug(
-                "modbus read ok device={} tag={} addr={} value={}",
-                deviceId,
-                meta.tagId(),
-                meta.address(),
-                v);
-          }
-        } catch (Exception ex) {
-          fail++;
-          lastErr = shortMsg(ex);
-          needReset = true;
-          markBad(meta, now);
-          acqLog.warn(
-              log,
-              "read:" + meta.tagId(),
-              "modbus read fail device={} tag={} addr={} err={}",
-              deviceId,
-              meta.tagId(),
-              meta.address(),
-              lastErr);
-        }
-      }
-    } catch (Exception ex) {
-      needReset = true;
-      lastErr = shortMsg(ex);
-      for (TagMeta meta : due) {
-        fail++;
-        markBad(meta, now);
-        acqLog.warn(
-            log,
-            "read:" + meta.tagId(),
-            "modbus read fail device={} tag={} addr={} err={}",
-            deviceId,
-            meta.tagId(),
-            meta.address(),
-            lastErr);
-      }
-    }
-
-    if (needReset) {
-      io.invalidateOnError(deviceId, new Exception(lastErr != null ? lastErr : "point fail"));
-    }
-
-    long cost = System.currentTimeMillis() - t0;
-    if (batch != null) {
-      noteConnect(deviceId, batch.connect(), cooldownMs, maxFail);
-    }
-    if (ok > 0 && fail == 0) {
-      health.onSuccess(deviceId);
-      noteOnline(deviceId, true, "poll ok " + ok + " pts " + cost + "ms");
-      io.reportOnline(deviceId, true, withSide(dev, "已采集 " + ok + " 点"));
-      if (trace) {
-        log.debug("modbus poll ok device={} points={} costMs={}", deviceId, ok, cost);
-      } else {
-        acqLog.info(
-            log,
-            "round:" + deviceId,
-            30_000,
-            "modbus poll ok device={} points={} costMs={}",
-            deviceId,
-            ok,
-            cost);
-      }
-    } else if (ok > 0) {
-      health.onSuccess(deviceId);
-      noteOnline(deviceId, true, "partial " + ok + "/" + (ok + fail));
-      io.reportOnline(deviceId, true, withSide(dev, "部分成功 " + ok + "/" + (ok + fail)));
-      acqLog.warn(
-          log,
-          "partial:" + deviceId,
-          "modbus poll partial device={} ok={} fail={} lastErr={} costMs={}",
-          deviceId,
-          ok,
-          fail,
-          lastErr,
-          cost);
-    } else {
-      noteOnline(deviceId, false, lastErr != null ? lastErr : "all points failed");
-      io.reportOnline(deviceId, false, lastErr != null ? lastErr : "采集失败");
-    }
-  }
-
   /** 读超时不加冷却。只有套接字连不上，连续达到次数才冷却。 */
   private boolean noteConnect(
       String deviceId, ModbusTagIo.ConnectSignal signal, long cooldownMs, int maxFail) {
@@ -981,42 +724,6 @@ public class ModbusPollService {
       case CLEAR -> health.clear(deviceId);
     }
     return cooled;
-  }
-
-  private List<TagMeta> collectDue(List<TagMeta> tags, long now) {
-    // legacy 也按同一设备、同一扫描周期整组到期：组内任一到期则整组一起采，共用本轮 now。
-    Map<Integer, List<TagMeta>> byPeriod = new HashMap<>();
-    for (TagMeta meta : tags) {
-      byPeriod.computeIfAbsent(scanPeriod(meta), k -> new ArrayList<>()).add(meta);
-    }
-    List<TagMeta> due = new ArrayList<>();
-    for (Map.Entry<Integer, List<TagMeta>> pe : byPeriod.entrySet()) {
-      int period = pe.getKey();
-      List<TagMeta> group = pe.getValue();
-      boolean anyDue = false;
-      for (TagMeta meta : group) {
-        if (scanDue(meta.tagId(), period, now)) {
-          anyDue = true;
-          break;
-        }
-      }
-      if (!anyDue) continue;
-      for (TagMeta meta : group) {
-        due.add(meta);
-        lastScanAt.put(meta.tagId(), now);
-      }
-    }
-    return due;
-  }
-
-  /** 变量扫描周期。为空时缺省 1000 毫秒，最小 25 毫秒。 */
-  private static int scanPeriod(TagMeta meta) {
-    return ModbusPollPlanner.scanPeriodMs(meta.scanPeriodMs());
-  }
-
-  private boolean scanDue(String key, long periodMs, long now) {
-    long last = lastScanAt.getOrDefault(key, 0L);
-    return last == 0L || now - last >= periodMs;
   }
 
   private String withSide(DeviceMeta dev, String message) {
@@ -1185,39 +892,4 @@ public class ModbusPollService {
     }
   }
 
-  /** 每设备单线程；上一轮未完成则跳过本轮派发（避免堆积）。仅 legacy 使用。 */
-  private static final class DeviceWorker {
-    private static final AtomicInteger SEQ = new AtomicInteger();
-    private final AtomicBoolean busy = new AtomicBoolean(false);
-    private final ExecutorService exec;
-
-    DeviceWorker(String deviceId) {
-      ThreadFactory tf =
-          r -> {
-            Thread t = new Thread(r, "modbus-dev-" + deviceId + "-" + SEQ.incrementAndGet());
-            t.setDaemon(true);
-            return t;
-          };
-      this.exec = Executors.newSingleThreadExecutor(tf);
-    }
-
-    void tryRun(Runnable task) {
-      if (!busy.compareAndSet(false, true)) return;
-      exec.execute(
-          () -> {
-            try {
-              task.run();
-            } catch (Exception e) {
-              LoggerFactory.getLogger(ModbusPollService.class)
-                  .warn("modbus device worker failed: {}", e.toString());
-            } finally {
-              busy.set(false);
-            }
-          });
-    }
-
-    void shutdown() {
-      exec.shutdownNow();
-    }
-  }
 }

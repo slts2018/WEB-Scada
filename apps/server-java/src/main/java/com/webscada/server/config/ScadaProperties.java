@@ -242,10 +242,6 @@ public class ScadaProperties {
     private boolean lowWordFirst = true;
     /** true 时打 DEBUG 逐点成功摘要（默认关，避免刷屏） */
     private boolean trace = false;
-    /**
-     * 调度模式：{@code isolated}=每设备独立队列（默认）；{@code legacy}=全局单线程串行（回滚用）。
-     */
-    private String scheduler = "isolated";
     /** 套接字连续连不上之后的冷却时间。读超时不进冷却。 */
     private long deviceCooldownMs = 3000;
     /** 套接字连续连不上几次才冷却 */
@@ -305,18 +301,6 @@ public class ScadaProperties {
 
     public void setTrace(boolean trace) {
       this.trace = trace;
-    }
-
-    public String getScheduler() {
-      return scheduler;
-    }
-
-    public void setScheduler(String scheduler) {
-      this.scheduler = scheduler;
-    }
-
-    public boolean isLegacyScheduler() {
-      return scheduler != null && "legacy".equalsIgnoreCase(scheduler.trim());
     }
 
     public long getDeviceCooldownMs() {

@@ -48,8 +48,6 @@ webscada:
     connect-timeout-ms: ${MODBUS_CONNECT_TIMEOUT_MS:800}
     response-timeout-ms: ${MODBUS_RESPONSE_TIMEOUT_MS:2000}
     low-word-first: ${MODBUS_LOW_WORD_FIRST:true}
-    # isolated=每设备独立队列（默认）；legacy=全局串行（回滚）
-    scheduler: ${MODBUS_SCHEDULER:isolated}
     # 只有套接字连不上才计。连续 3 次才冷却，冷却期内不再连接。读超时和 UDP 丢包不进冷却。
     device-cooldown-ms: ${MODBUS_DEVICE_COOLDOWN_MS:3000}
     max-fail-before-cooldown: ${MODBUS_MAX_FAIL_BEFORE_COOLDOWN:3}
