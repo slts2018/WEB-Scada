@@ -608,14 +608,8 @@ export function requestTrendHistory(
 export function trendHistorySeries(widgetId: string, tagId: string): Array<number | null> | undefined {
   const curve = widgets.get(widgetId)?.series.get(tagId)
   if (!curve || !curve.t.length) return undefined
-  const values = curve.v.slice(0, playbackVisibleCount(curve.t))
-  if (
-    curve.live &&
-    curve.live.t > (curve.t[curve.t.length - 1] ?? 0) &&
-    playbackLiveVisible(curve.live.t)
-  ) {
-    values.push(curve.live.v)
-  }
+  const values = curve.v.slice()
+  if (curve.live && curve.live.t > (curve.t[curve.t.length - 1] ?? 0)) values.push(curve.live.v)
   return values
 }
 
@@ -623,14 +617,8 @@ export function trendHistorySeries(widgetId: string, tagId: string): Array<numbe
 export function trendHistoryTimes(widgetId: string, tagId: string): number[] | undefined {
   const curve = widgets.get(widgetId)?.series.get(tagId)
   if (!curve || !curve.t.length) return undefined
-  const times = curve.t.slice(0, playbackVisibleCount(curve.t))
-  if (
-    curve.live &&
-    curve.live.t > (curve.t[curve.t.length - 1] ?? 0) &&
-    playbackLiveVisible(curve.live.t)
-  ) {
-    times.push(curve.live.t)
-  }
+  const times = curve.t.slice()
+  if (curve.live && curve.live.t > (curve.t[curve.t.length - 1] ?? 0)) times.push(curve.live.t)
   return times
 }
 
@@ -649,14 +637,8 @@ export function trendHistoryTimesForFirstQuery(widgetId: string): number[] | und
 export function trendHistoryQualities(widgetId: string, tagId: string): Array<string | null> | undefined {
   const curve = widgets.get(widgetId)?.series.get(tagId)
   if (!curve || !curve.t.length) return undefined
-  const out = curve.q.slice(0, playbackVisibleCount(curve.t))
-  if (
-    curve.live &&
-    curve.live.t > (curve.t[curve.t.length - 1] ?? 0) &&
-    playbackLiveVisible(curve.live.t)
-  ) {
-    out.push(curve.live.q)
-  }
+  const out = curve.q.slice()
+  if (curve.live && curve.live.t > (curve.t[curve.t.length - 1] ?? 0)) out.push(curve.live.q)
   return out
 }
 
@@ -841,8 +823,6 @@ const playbackTrendCreated = new Set<string>()
 let playbackTrendAt: number | null = null
 /** 本次回放的开始~结束。回放期间历史趋势的查询窗口和横轴固定为这一段，只查一次。 */
 let playbackTrendRange: TrendHistoryWindow | null = null
-/** 上一次通知画面的回放时刻，用来判断曲线延伸位置是否变了 */
-let playbackTrendNotifiedAt: number | null = null
 
 /** 回放时钟和回放区间。翻页会丢掉历史趋势状态，之后重新声明曲线时仍按这里的区间取窗口。 */
 export function setTrendHistoryPlaybackClock(
@@ -853,7 +833,6 @@ export function setTrendHistoryPlaybackClock(
   if (playbackTrendAt == null) {
     playbackTrendCreated.clear()
     playbackTrendRange = null
-    playbackTrendNotifiedAt = null
     return
   }
   if (range && Number.isFinite(range.from) && Number.isFinite(range.to) && range.to > range.from) {
@@ -863,7 +842,7 @@ export function setTrendHistoryPlaybackClock(
 
 /**
  * 回放：历史趋势窗口固定为回放开始~结束，只在窗口还不是这一段时查询一次。
- * 回放时刻变化只改变曲线画到哪里（见 playbackVisibleCount），不重新查库。
+ * 回放时刻变化不重新查库；曲线整段显示回放开始~结束，不按回放时刻截断。
  */
 export function applyTrendHistoryPlayback(widgetId: string, atMs: number): void {
   if (!Number.isFinite(atMs)) return
@@ -885,8 +864,6 @@ export function applyTrendHistoryPlayback(widgetId: string, atMs: number): void 
   const from = range.from
   const to = range.to
   const windowSame = Boolean(w.custom && w.custom.from === from && w.custom.to === to && !w.follow)
-  const clockChanged = playbackTrendNotifiedAt !== nextAt
-  playbackTrendNotifiedAt = nextAt
   if (!windowSame) {
     w.follow = false
     w.custom = { from, to }
@@ -896,25 +873,7 @@ export function applyTrendHistoryPlayback(widgetId: string, atMs: number): void 
     w.dirty = true
     scheduleFlush()
   }
-  if (!windowSame || clockChanged) emitLoaded()
-}
-
-/** 回放中曲线只画到当前回放时刻：返回时间序列里 t <= 回放时刻的点数（时间已升序） */
-function playbackVisibleCount(times: number[]): number {
-  if (playbackTrendRange == null || playbackTrendAt == null) return times.length
-  const cut = playbackTrendAt
-  let lo = 0
-  let hi = times.length
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1
-    if ((times[mid] ?? Infinity) <= cut) lo = mid + 1
-    else hi = mid
-  }
-  return lo
-}
-
-function playbackLiveVisible(liveT: number): boolean {
-  return playbackTrendRange == null || playbackTrendAt == null || liveT <= playbackTrendAt
+  if (!windowSame) emitLoaded()
 }
 
 /** 退出回放：恢复进入回放前的历史趋势窗口。 */
@@ -932,7 +891,6 @@ export function restoreTrendHistoryPlayback(): void {
   }
   playbackTrendBackups.clear()
   playbackTrendRange = null
-  playbackTrendNotifiedAt = null
   playbackTrendCreated.clear()
   playbackTrendAt = null
   scheduleFlush()
