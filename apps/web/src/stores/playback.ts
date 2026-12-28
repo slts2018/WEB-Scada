@@ -44,6 +44,10 @@ export const usePlaybackStore = defineStore('playback', () => {
   let seekGen = 0
   /** 播放步进世代：pause/exit/新 play 时作废旧的 setTimeout 链 */
   let playGen = 0
+  let lastPlayTagIds: string[] = []
+  /** 本次播放的墙钟锚点与回放时刻锚点，用来算每个原始点的截止时间 */
+  let playAnchorWall = 0
+  let playAnchorPlayback = 0
 
   const progress = computed(() => {
     const span = Math.max(1, endMs.value - startMs.value)
@@ -72,7 +76,13 @@ export const usePlaybackStore = defineStore('playback', () => {
   }
 
   function setSpeed(next: PlaybackSpeed) {
-    speed.value = next === 2 ? 2 : 1
+    const s = next === 2 ? 2 : 1
+    if (s === speed.value) return
+    speed.value = s
+    // 播放中改倍速：从当前时刻重新锚定墙钟，后续仍按截止时间走
+    if (playing.value && active.value) {
+      play(lastPlayTagIds)
+    }
   }
 
   function setRawTimeline(times: number[]) {
@@ -147,14 +157,28 @@ export const usePlaybackStore = defineStore('playback', () => {
     return ans
   }
 
+  function deadlineFor(pointMs: number): number {
+    return playAnchorWall + (pointMs - playAnchorPlayback) / Math.max(1, speed.value)
+  }
+
   function play(tagIds: string[]) {
     if (!active.value) return
+    lastPlayTagIds = tagIds.slice()
     if (currentMs.value >= endMs.value) currentMs.value = startMs.value
     playing.value = true
     stopTimer()
     const my = ++playGen
+    playAnchorWall = performance.now()
+    playAnchorPlayback = currentMs.value
     const times = rawTimeline.value.length ? rawTimeline.value : playbackRawTimeline().slice()
     if (times.length) rawTimeline.value = times
+
+    const finishAtEnd = () => {
+      currentMs.value = endMs.value
+      playing.value = false
+      stopTimer()
+      applyRawFrame(currentMs.value)
+    }
 
     const scheduleNext = () => {
       if (my !== playGen || !playing.value || !active.value) return
@@ -165,20 +189,36 @@ export const usePlaybackStore = defineStore('playback', () => {
       }
       const idx = nextRawIndex(currentMs.value)
       if (idx >= axis.length) {
-        currentMs.value = endMs.value
-        playing.value = false
-        stopTimer()
-        applyRawFrame(currentMs.value)
+        if (currentMs.value < endMs.value) {
+          const waitEnd = deadlineFor(endMs.value) - performance.now()
+          if (waitEnd > 0.5) {
+            timer = window.setTimeout(() => {
+              timer = null
+              if (my !== playGen || !playing.value || !active.value) return
+              finishAtEnd()
+            }, waitEnd)
+            return
+          }
+        }
+        finishAtEnd()
         return
       }
       const next = axis[idx]
-      const wait = Math.max(0, (next - currentMs.value) / Math.max(1, speed.value))
-      timer = window.setTimeout(() => {
-        timer = null
-        if (my !== playGen || !playing.value || !active.value) return
-        applyRawFrame(next)
-        scheduleNext()
-      }, wait)
+      const wait = deadlineFor(next) - performance.now()
+      if (wait > 0.5) {
+        timer = window.setTimeout(() => {
+          timer = null
+          if (my !== playGen || !playing.value || !active.value) return
+          applyRawFrame(next)
+          scheduleNext()
+        }, wait)
+        return
+      }
+      // 已到或已过截止时间：立刻走到这个原始点。
+      // 若后面还有已到期的点，继续逐个 apply，不合并跳过。
+      // 同一同步回合里画面可能只画出最后一帧，但每个原始点的数值、报警和曲线缓冲都会依次写入。
+      applyRawFrame(next)
+      scheduleNext()
     }
     scheduleNext()
   }

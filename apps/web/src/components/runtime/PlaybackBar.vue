@@ -433,37 +433,23 @@ async function refreshCharts() {
 }
 
 /**
- * 播放中：数值/颜色/报警在每个原始点瞬间更新；左侧折线走本地缓存，
- * 用 rAF 合并，且最快约 50ms 刷一次，避免密点时拖慢 1×/2× 节拍。
- * 历史趋势整段只查一次。暂停/拖进度条仍立即刷曲线。
+ * 播放中每个走到的原始点都刷新左侧实时折线（本地原始点缓存）。
+ * flush: 'sync'：同一回合里若连续走到多个已到期原始点，每个时刻都会写入曲线缓冲，
+ * 不会等默认的 pre 刷新把中间时刻合并掉。不再用 50ms 节流。
+ * 历史趋势整段只查一次。
  */
-let playChartRaf: number | null = null
-let playChartLastAt = 0
 watch(
   () => [playback.active, playback.playing, playback.currentMs, project.activePageId] as const,
-  async ([active, playing]) => {
-    if (!active) {
-      if (playChartRaf != null) {
-        window.cancelAnimationFrame(playChartRaf)
-        playChartRaf = null
-      }
-      return
-    }
+  ([active, playing]) => {
+    if (!active) return
     if (playing) {
-      if (playChartRaf != null) return
-      playChartRaf = window.requestAnimationFrame(() => {
-        playChartRaf = null
-        if (!playback.active || !playback.playing) return
-        const now = performance.now()
-        if (now - playChartLastAt < 50) return
-        playChartLastAt = now
-        void refreshCharts()
-      })
+      const page = project.activePage
+      if (page && page.type === '2d') void syncPlaybackCharts(page as Page2D, playback.currentMs)
       return
     }
-    playChartLastAt = 0
-    await refreshCharts()
+    void refreshCharts()
   },
+  { flush: 'sync' },
 )
 </script>
 
