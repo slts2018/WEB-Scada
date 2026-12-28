@@ -213,6 +213,9 @@ const TREND_KEEP_ALIVE_MS = 3000
 /** 每条曲线各自的"最后一次入队的采样时间戳"（key = 图元 id | 变量 id） */
 const trendIngestStamp = new Map<string, number>()
 
+/** 实时续点用的 maxPoints 缓存，避免每次推送都扫 metas / 估算横轴。 */
+const echartLiveMaxPointsCache = new Map<string, { range: string; maxPoints: number }>
+
 /** 已经用历史填过左半段的 ECharts 折线/面积（图元+变量）。 */
 const echartHistorySeeded = new Set<string>()
 
@@ -222,6 +225,9 @@ export function forgetEchartHistorySeedExcept(keepWidgetIds: Iterable<string>): 
   for (const seeded of [...echartHistorySeeded]) {
     const widgetId = seeded.split('|')[0]
     if (!keep.has(widgetId)) echartHistorySeeded.delete(seeded)
+  }
+  for (const widgetId of [...echartLiveMaxPointsCache.keys()]) {
+    if (!keep.has(widgetId)) echartLiveMaxPointsCache.delete(widgetId)
   }
 }
 
@@ -355,15 +361,21 @@ export function sampleLiveEchartWidget(
   if (widget.type !== 'echart') return
   const curves = echartLiveCurves(widget)
   if (!curves.length) return
-  let maxPoints = Math.max(5, Number(widget.props.maxPoints) || 120)
-  try {
-    const tags = useTagStore()
-    const periods = curves.map((curve) => tags.metas.find((meta) => meta.tagId === curve.tagId)?.scanPeriodMs)
-    const knownPeriods = periods.some((ms) => Number(ms) > 0) ? periods : [50]
-    const start = resolveEchartEnterRange(widget.props.range, knownPeriods)
-    maxPoints = resolveEchartEnterMaxPoints(start, knownPeriods, widget.props.maxPoints)
-  } catch {
-    /* 标签仓库未就绪时用默认点数 */
+  const rangeKey = String(widget.props.range ?? '')
+  const cached = echartLiveMaxPointsCache.get(widget.id)
+  let maxPoints = cached && cached.range === rangeKey ? cached.maxPoints : 0
+  if (!maxPoints) {
+    maxPoints = Math.max(5, Number(widget.props.maxPoints) || 120)
+    try {
+      const tags = useTagStore()
+      const periods = curves.map((curve) => tags.metas.find((meta) => meta.tagId === curve.tagId)?.scanPeriodMs)
+      const knownPeriods = periods.some((ms) => Number(ms) > 0) ? periods : [50]
+      const start = resolveEchartEnterRange(widget.props.range, knownPeriods)
+      maxPoints = resolveEchartEnterMaxPoints(start, knownPeriods, widget.props.maxPoints)
+      echartLiveMaxPointsCache.set(widget.id, { range: rangeKey, maxPoints })
+    } catch {
+      /* 标签仓库未就绪时用默认点数 */
+    }
   }
   feedTrendCurves({ ...widget, props: { ...widget.props, curves, maxPoints } }, getTag)
 }
