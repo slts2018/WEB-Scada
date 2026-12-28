@@ -17,7 +17,7 @@ interface SampleBuffer {
   t: number[]
   /** 采样值（null = 该 tick 没有可用值：留缺口，但时间轴仍然对齐） */
   v: Array<number | null>
-  /** 该曲线变量的扫描周期（ms）；由入队方写入，空/缺省按运行缺省 50ms */
+  /** 该曲线变量的扫描周期（ms）；由入队方写入，空/缺省按运行缺省 1000ms */
   scanPeriodMs?: number | null
 }
 
@@ -30,13 +30,13 @@ const curveSeries = new Map<string, SampleBuffer>()
 const MAX_KEEP = 5000
 
 
-/** 扫描周期为空时的运行缺省（与采集调度「空则 50ms」一致）。 */
-export const CURVE_DEFAULT_SCAN_MS = 50
+/** 扫描周期为空时的运行缺省（与采集调度「空则 1000ms」一致）。 */
+export const CURVE_DEFAULT_SCAN_MS = 1000
 
 /**
  * 断线阈值：相邻两点间隔超过该曲线自己扫描周期的 2 倍才插入 null。
  * 50ms → 超过 100ms 断开；1000ms → 超过 2000ms 断开（1s 扫描的 1001~1014ms 间隔不会误断）。
- * 扫描周期为空或非法时按 50ms，即超过 100ms 断开。
+ * 扫描周期为空或非法时按 1000ms，即超过 2000ms 断开。
  */
 export function curveGapBreakMs(scanPeriodMs?: number | null): number {
   const n = Number(scanPeriodMs)

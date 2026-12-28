@@ -23,7 +23,7 @@ export interface EchartBound {
   lineTimes?: number[]
   /** 每条曲线自己的采样时间，和 lines 对齐；有则按时间轴定位每个点。 */
   lineTimeSeries?: Array<number[] | null>
-  /** 每条曲线变量的扫描周期（ms），和 items 对齐；断线阈值 = 扫描周期 × 2，空则按 50ms。 */
+  /** 每条曲线变量的扫描周期（ms），和 items 对齐；断线阈值 = 扫描周期 × 2，空则按 1000ms。 */
   lineScanPeriods?: Array<number | null>
   /** 绑定折线/面积的横轴窗口。有绑定变量时必须走时间轴，不能再落到周一到周日的示例轴。 */
   timeRange?: { min: number; max: number }

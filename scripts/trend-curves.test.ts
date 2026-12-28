@@ -171,12 +171,12 @@ test('trendSeries：某个 tick 没有可用值 → 进 null（时间轴仍对�
   clearCurveSamples('w10', 'demo.level')
 })
 
-test('断线阈值 = 该曲线扫描周期 × 2；扫描周期为空按 50ms', () => {
+test('断线阈值 = 该曲线扫描周期 × 2；扫描周期为空按 1000ms', () => {
   assert.equal(curveGapBreakMs(50), 100)
   assert.equal(curveGapBreakMs(1000), 2000)
-  assert.equal(curveGapBreakMs(null), 100)
-  assert.equal(curveGapBreakMs(undefined), 100)
-  assert.equal(curveGapBreakMs(0), 100)
+  assert.equal(curveGapBreakMs(null), 2000)
+  assert.equal(curveGapBreakMs(undefined), 2000)
+  assert.equal(curveGapBreakMs(0), 2000)
 })
 
 test('写入缓冲：扫描周期 1000ms 的曲线，间隔 1001~1014ms 不断开，超过 2000ms 才断开', () => {
@@ -202,13 +202,14 @@ test('写入缓冲：扫描周期 50ms 的曲线，间隔超过 100ms 才断开'
   clearCurveSamples('gap50', 'tank01')
 })
 
-test('写入缓冲：扫描周期为空按 50ms，间隔超过 100ms 断开', () => {
+test('写入缓冲：扫描周期为空按 1000ms，间隔超过 2000ms 断开', () => {
   const base = 3_000_000
   pushCurveSample('gapnull', 'empty', 1, 100, base, null)
-  pushCurveSample('gapnull', 'empty', 2, 100, base + 100, null)
-  assert.deepEqual(curveSamples('gapnull', 'empty'), [1, 2])
-  pushCurveSample('gapnull', 'empty', 3, 100, base + 100 + 150, null)
-  assert.deepEqual(curveSamples('gapnull', 'empty'), [1, 2, null, 3])
+  pushCurveSample('gapnull', 'empty', 2, 100, base + 1000, null)
+  pushCurveSample('gapnull', 'empty', 3, 100, base + 1000 + 2000, null)
+  assert.deepEqual(curveSamples('gapnull', 'empty'), [1, 2, 3], '2000ms 整不算超过')
+  pushCurveSample('gapnull', 'empty', 4, 100, base + 1000 + 2000 + 2001, null)
+  assert.deepEqual(curveSamples('gapnull', 'empty'), [1, 2, 3, null, 4], '超过 2000ms 断开')
   clearCurveSamples('gapnull', 'empty')
 })
 
@@ -228,8 +229,11 @@ test('裁剪后补断点：按缓冲记下的扫描周期判断', () => {
   assert.deepEqual(curveSamples('gaptrim2', 'tank04'), [1, 2, null, 3, 4])
   clearCurveSamples('gaptrim2', 'tank04')
 
-  // 扫描周期为空：历史点间隔 150ms 也补断点
+  // 扫描周期为空：按 1000ms 算，历史点间隔 150ms 不补断点，间隔超过 2000ms 才补断点
   assert.equal(prependCurveHistory('gaptrim3', 'empty', [base, base + 50, base + 200], [1, 2, 3], 100, null), true)
+  assert.deepEqual(curveSamples('gaptrim3', 'empty'), [1, 2, 3])
+  clearCurveSamples('gaptrim3', 'empty')
+  assert.equal(prependCurveHistory('gaptrim3', 'empty', [base, base + 1000, base + 3100], [1, 2, 3], 100, null), true)
   assert.deepEqual(curveSamples('gaptrim3', 'empty'), [1, 2, null, 3])
   clearCurveSamples('gaptrim3', 'empty')
 })

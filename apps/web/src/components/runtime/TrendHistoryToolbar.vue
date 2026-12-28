@@ -259,12 +259,12 @@ const showHelp = ref(false)
 /** 原始点可视时长滑条：只改查询条件里这段有多长（短→长），不跳到某一时刻。开始时间保持不动，结束 = 开始 + 长度。点「搜索」后才请求。 */
 const RAW_SPAN_MIN_MS = 5 * 1000
 const tagStore = useTagStore()
-/** 图上最短扫描周期 × 1200 点。未知周期按 50ms 估，避免先放出过长窗口再截断。 */
+/** 图上最短扫描周期 × 1200 点。未知周期按空扫描周期的运行缺省 1000ms 估。 */
 const rawSpanMaxMs = computed(() => {
   const ids = (props.curves?.length ? props.curves.map((curve) => curve.tagId) : props.tagIds) ?? []
   const periods = ids.map((id) => tagStore.metas.find((meta) => meta.tagId === id)?.scanPeriodMs)
   const known = periods.filter((ms) => Number(ms) > 0)
-  const densest = known.length ? shortestScanPeriodMs(known) : 50
+  const densest = known.length ? shortestScanPeriodMs(known) : 1000
   return Math.max(RAW_SPAN_MIN_MS, rawHistoryMaxSpanMs(densest))
 })
 const rawSpanMaxSec = computed(() => Math.max(5, Math.round(rawSpanMaxMs.value / 1000)))

@@ -12,9 +12,10 @@ class ModbusPollPlannerTest {
 
   @Test
   void scanPeriodDefaultsAndFloor() {
-    assertEquals(50, ModbusPollPlanner.scanPeriodMs(null));
+    assertEquals(1000, ModbusPollPlanner.scanPeriodMs(null));
     assertEquals(50, ModbusPollPlanner.scanPeriodMs(50));
-    assertEquals(50, ModbusPollPlanner.scanPeriodMs(10));
+    assertEquals(25, ModbusPollPlanner.scanPeriodMs(10));
+    assertEquals(25, ModbusPollPlanner.scanPeriodMs(25));
     assertEquals(70, ModbusPollPlanner.scanPeriodMs(70));
   }
 

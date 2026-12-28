@@ -197,7 +197,7 @@ public class OpcUaPollService {
 
   private static int scanPeriod(TagMeta meta) {
     int ms = meta.scanPeriodMs() == null ? 1000 : meta.scanPeriodMs();
-    return Math.max(50, ms);
+    return Math.max(25, ms);
   }
 
   private boolean scanDue(String key, long periodMs, long now) {

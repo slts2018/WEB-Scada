@@ -644,7 +644,7 @@ public class TagRuntimeService {
     ThreadLocalRandom rnd = ThreadLocalRandom.current();
     for (TagMeta meta : metas) {
       if (!isMockDriven(meta)) continue;
-      int scan = meta.scanPeriodMs() == null ? 50 : Math.max(50, meta.scanPeriodMs());
+      int scan = meta.scanPeriodMs() == null ? 1000 : Math.max(25, meta.scanPeriodMs());
       long scanSlot = nowMs / scan;
       Long prevScan = scanSlots.get(meta.tagId());
       if (prevScan != null && prevScan == scanSlot) continue;

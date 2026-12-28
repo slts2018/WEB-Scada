@@ -45,7 +45,7 @@ export interface TagMeta {
   onText?: string
   /** 布尔为 false 时的显示文本。空则仍显示 false */
   offText?: string
-  /** 模拟设备采样周期（毫秒）。缺省 50。其它协议先只保存 */
+  /** 变量扫描周期（毫秒）。为空时按 1000 处理，最小 25。 */
   scanPeriodMs?: number
   /** 打开后按 pushPeriodMs 合并推送，只发窗口内最后一个值。缺省为值一变就推 */
   pushEnabled?: boolean

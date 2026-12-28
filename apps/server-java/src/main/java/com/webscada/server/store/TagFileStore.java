@@ -279,7 +279,7 @@ public class TagFileStore {
 
   private static Integer clampScan(Integer ms) {
     if (ms == null) return null;
-    return Math.max(50, Math.min(ms, 86_400_000));
+    return Math.max(25, Math.min(ms, 86_400_000));
   }
 
   private static Integer clampPeriod(Integer ms) {

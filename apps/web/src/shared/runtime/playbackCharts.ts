@@ -72,7 +72,7 @@ export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<vo
   for (const widget of widgets) {
     const ids = echartTagIds(widget.props).filter(Boolean)
     const periods = ids.map((id) => tags.metas.find((m) => m.tagId === id)?.scanPeriodMs)
-    const known = periods.some((ms) => Number(ms) > 0) ? periods : [50]
+    const known = periods.some((ms) => Number(ms) > 0) ? periods : [1000]
     const rangeId = resolveEchartEnterRange(widget.props.range, known)
     const spanMs = trendPresetSpanMs(rangeId)
     const maxPoints = resolveEchartEnterMaxPoints(rangeId, known, widget.props.maxPoints)

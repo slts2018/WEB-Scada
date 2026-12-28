@@ -16,10 +16,10 @@ final class ModbusPollPlanner {
 
   private ModbusPollPlanner() {}
 
-  /** 与界面缺省一致：空则 50ms，最小 50ms。不改变配置字段本身。 */
+  /** 与采集运行缺省一致：空则 1000ms，最小 25ms。不改变配置字段本身。 */
   static int scanPeriodMs(Integer configured) {
-    int ms = configured == null ? 50 : configured;
-    return Math.max(50, ms);
+    int ms = configured == null ? 1000 : configured;
+    return Math.max(25, ms);
   }
 
   static long periodNs(int periodMs) {

@@ -2628,7 +2628,7 @@ function echartPaintBound(widget: Widget2D): EchartBound | null {
     return samples
   })
   const timeRange = echartPaintTimeRange(widget, bound, lineTimes, lineTimeSeries)
-  // 每条曲线按自己变量的扫描周期断线（画图前配对时用）；拿不到变量库时按空处理 → 50ms。
+  // 每条曲线按自己变量的扫描周期断线（画图前配对时用）；拿不到变量库时按空处理 → 1000ms。
   let lineScanPeriods: Array<number | null> = bound.items.map(() => null)
   try {
     const tags = useTagStore()
@@ -2675,7 +2675,7 @@ function echartPaintTimeRange(
     const periods = bound.items.map((item) =>
       item.tagId ? tags.metas.find((meta) => meta.tagId === item.tagId)?.scanPeriodMs : null,
     )
-    const known = periods.some((ms) => Number(ms) > 0) ? periods : [50]
+    const known = periods.some((ms) => Number(ms) > 0) ? periods : [1000]
     span = Math.max(1000, trendPresetSpanMs(resolveEchartEnterRange(widget.props.range, known)))
   } catch {
     /* 标签仓库未就绪时用 5 秒窗口 */

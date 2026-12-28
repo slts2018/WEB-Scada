@@ -311,7 +311,7 @@ export const useTagStore = defineStore('tag', () => {
       for (const meta of metas.value) {
         if (!meta.deviceId || !mockIds.has(meta.deviceId)) continue
         if (subscribed.value.size && !subscribed.value.has(meta.tagId)) continue
-        const scan = Math.max(50, meta.scanPeriodMs ?? 50)
+        const scan = Math.max(25, meta.scanPeriodMs ?? 1000)
         const scanSlot = Math.floor(nowMs / scan)
         if (scanSlots.get(meta.tagId) === scanSlot) continue
         scanSlots.set(meta.tagId, scanSlot)

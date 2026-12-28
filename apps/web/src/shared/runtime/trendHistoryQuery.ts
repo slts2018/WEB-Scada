@@ -137,7 +137,7 @@ export const HISTORY_AUTO_MAX_POINTS = 240
 
 /** 该扫描周期下，原始点还能看多长（毫秒）。50ms → 1 分钟，1s → 20 分钟。 */
 export function rawHistoryMaxSpanMs(scanPeriodMs: number): number {
-  const period = Math.max(1, Math.round(Number(scanPeriodMs) || 50))
+  const period = Math.max(1, Math.round(Number(scanPeriodMs) || 1000))
   return period * HISTORY_RAW_MAX_POINTS
 }
 

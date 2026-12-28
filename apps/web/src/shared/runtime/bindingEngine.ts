@@ -43,7 +43,7 @@ import {
   retainCurveTimeWindow,
 } from '@/shared/runtime/trendSeries'
 
-/** 曲线变量的扫描周期；变量库里为空时返回 null（断线按运行缺省 50ms 算）。 */
+/** 曲线变量的扫描周期；变量库里为空时返回 null（断线按运行缺省 1000ms 算）。 */
 function curveScanPeriodMs(tagId: string): number | null {
   try {
     const ms = useTagStore().metas.find((meta) => meta.tagId === tagId)?.scanPeriodMs
@@ -273,7 +273,7 @@ function feedEchartCurves(
   try {
     const tags = useTagStore()
     const periods = curves.map((curve) => tags.metas.find((meta) => meta.tagId === curve.tagId)?.scanPeriodMs)
-    const knownPeriods = periods.some((ms) => Number(ms) > 0) ? periods : [50]
+    const knownPeriods = periods.some((ms) => Number(ms) > 0) ? periods : [1000]
     const start = resolveEchartEnterRange(widget.props.range, knownPeriods)
     maxPoints = resolveEchartEnterMaxPoints(start, knownPeriods, widget.props.maxPoints)
     if (tags.mode === 'live') {
@@ -369,7 +369,7 @@ export function sampleLiveEchartWidget(
     try {
       const tags = useTagStore()
       const periods = curves.map((curve) => tags.metas.find((meta) => meta.tagId === curve.tagId)?.scanPeriodMs)
-      const knownPeriods = periods.some((ms) => Number(ms) > 0) ? periods : [50]
+      const knownPeriods = periods.some((ms) => Number(ms) > 0) ? periods : [1000]
       const start = resolveEchartEnterRange(widget.props.range, knownPeriods)
       maxPoints = resolveEchartEnterMaxPoints(start, knownPeriods, widget.props.maxPoints)
       echartLiveMaxPointsCache.set(widget.id, { range: rangeKey, maxPoints })

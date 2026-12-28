@@ -1009,7 +1009,7 @@ public class ModbusPollService {
     return due;
   }
 
-  /** 变量扫描周期。缺省 50 毫秒，与界面默认一致，最小 50 毫秒。 */
+  /** 变量扫描周期。为空时缺省 1000 毫秒，最小 25 毫秒。 */
   private static int scanPeriod(TagMeta meta) {
     return ModbusPollPlanner.scanPeriodMs(meta.scanPeriodMs());
   }

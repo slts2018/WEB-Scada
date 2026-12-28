@@ -403,8 +403,8 @@ function clampMs(value: number, min = 200, fallback = 1000) {
 function loadIoForm(meta?: TagMeta | null) {
   io.onText = meta?.onText ?? ''
   io.offText = meta?.offText ?? ''
-  // 新建默认 1 秒；编辑已有变量时，空的扫描周期仍按采集运行缺省显示 50 毫秒。
-  io.scanPeriodMs = meta == null ? 1000 : (meta.scanPeriodMs ?? 50)
+  // 新建默认 1 秒；编辑已有变量时，空的扫描周期按采集运行缺省显示 1000 毫秒。
+  io.scanPeriodMs = meta == null ? 1000 : (meta.scanPeriodMs ?? 1000)
   io.pushEnabled = meta?.pushEnabled === true
   io.pushPeriodMs = meta?.pushPeriodMs ?? 1000
   const history = meta?.history
@@ -549,7 +549,7 @@ async function saveEditor() {
       simulation: simulationPayload(),
       onText: form.dataType === 'bool' ? io.onText.trim() : '',
       offText: form.dataType === 'bool' ? io.offText.trim() : '',
-      scanPeriodMs: clampMs(io.scanPeriodMs, 50, 50),
+      scanPeriodMs: clampMs(io.scanPeriodMs, 25, 1000),
       pushEnabled: io.pushEnabled,
       pushPeriodMs: clampMs(io.pushPeriodMs),
       history: historyPayload(),
@@ -1685,9 +1685,9 @@ async function removeAlarm(alarmId: string) {
       <label v-if="formDeviceProtocol !== 'mock'">
         <span class="cfg-label">
           扫描周期（毫秒）
-          <HelpTip content="到这个时间就读一次该设备点，最小 50 毫秒。同一台设备上同时到期的点一起读。设备忙或超时时，实际间隔会比设定值长。" />
+          <HelpTip content="到这个时间就读一次该设备点，最小 25 毫秒。同一台设备上同时到期的点一起读。设备忙或超时时，实际间隔会比设定值长。" />
         </span>
-        <el-input-number v-model="io.scanPeriodMs" :min="50" :max="86400000" :step="50" controls-position="right" />
+        <el-input-number v-model="io.scanPeriodMs" :min="25" :max="86400000" :step="25" controls-position="right" />
       </label>
       <label class="wide check-row">
         <span class="cfg-label">
@@ -1714,9 +1714,9 @@ async function removeAlarm(alarmId: string) {
           <label>
             <span class="cfg-label">
               扫描周期（毫秒）
-              <HelpTip content="模拟采样的最小间隔，最小 50 毫秒。下面的仿真周期更长时，数值仍按仿真周期变化。" />
+              <HelpTip content="模拟采样的最小间隔，最小 25 毫秒。下面的仿真周期更长时，数值仍按仿真周期变化。" />
             </span>
-            <el-input-number v-model="io.scanPeriodMs" :min="50" :max="86400000" :step="50" controls-position="right" />
+            <el-input-number v-model="io.scanPeriodMs" :min="25" :max="86400000" :step="25" controls-position="right" />
           </label>
           <label class="wide check-row">
             <span class="cfg-label">
