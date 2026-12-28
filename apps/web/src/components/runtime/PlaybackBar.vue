@@ -142,10 +142,6 @@ function collectTagIds(): string[] {
   return [...tags.subscribed]
 }
 
-const rangeLabel = computed(
-  () => `${formatTime(playback.startMs)} ~ ${formatTime(playback.endMs)}`,
-)
-
 const panelStyle = computed(() => ({
   transform: `translate(${panelOffset.value.x}px, ${panelOffset.value.y}px)`,
 }))
@@ -404,7 +400,6 @@ watch(
         </template>
       </div>
 
-      <div class="hint">{{ rangeLabel }} · {{ formatTime(playback.currentMs) }}</div>
       <div v-if="playback.error" class="err">{{ playback.error }}</div>
     </div>
   </div>
