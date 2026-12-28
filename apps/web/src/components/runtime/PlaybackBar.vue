@@ -503,7 +503,8 @@ watch(
       :style="ballStyle"
       title="打开历史回放"
       @mousedown="onBallDown"
-    >回放</div>
+    >回放中</div>
+    <div v-if="playback.active" class="playback-frame" aria-hidden="true"></div>
   </div>
 </template>
 
@@ -540,7 +541,16 @@ watch(
 .range-row .query-btn {
   flex: none;
 }
+.playback-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 2px solid rgba(56, 189, 248, 0.9);
+  box-sizing: border-box;
+  z-index: 99979;
+}
 .playback-ball {
+  animation: playback-ball-blink 2.4s ease-in-out infinite;
   pointer-events: auto;
   position: absolute;
   width: 56px;
@@ -557,6 +567,10 @@ watch(
   user-select: none;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   z-index: 99981;
+}
+@keyframes playback-ball-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }
 .playback-panel-head {
   display: flex;
