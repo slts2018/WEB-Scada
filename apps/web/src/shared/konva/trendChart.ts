@@ -73,6 +73,11 @@ export interface TrendChartSpec {
   hideSlider?: boolean
   /** 工具箱里的“框选放大” */
   selectZoom?: boolean
+  /**
+   * 回放期间锁定时间段：关掉图内滚轮缩放 / 拖动平移，并去掉框选放大。
+   * 底部滑块在 ECharts 里没有禁用开关，由叠层在滑块区域拦截指针。
+   */
+  lockRange?: boolean
   /** 游标时间（epoch ms）；画一条竖线 + 时间标签 */
   cursor?: number
   /** 报警限值线（按量程直接画水平虚线） */
@@ -505,7 +510,19 @@ export function buildTrendChartOption(spec: TrendChartSpec): Record<string, unkn
     dataZoom: spec.native
       ? [
           // 绘图区内：滚轮缩放 + 拖拽平移（实时趋势从头到尾只有这一条）
-          { type: 'inside', xAxisIndex: 0, filterMode: 'none', minValueSpan: 3000 },
+          {
+            type: 'inside',
+            xAxisIndex: 0,
+            filterMode: 'none',
+            minValueSpan: 3000,
+            // 每次都写明，退出回放时合并 option 才会把 disabled 改回 false
+            ...{
+              disabled: spec.lockRange === true,
+              zoomOnMouseWheel: spec.lockRange !== true,
+              moveOnMouseMove: spec.lockRange !== true,
+              moveOnMouseWheel: spec.lockRange !== true,
+            },
+          },
           // 历史趋势再加底部滑块：拖两端缩放、拖中间平移（现场查数据最常用）
           ...(spec.slider
             ? [

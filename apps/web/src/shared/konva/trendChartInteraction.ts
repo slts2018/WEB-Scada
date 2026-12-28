@@ -18,6 +18,7 @@ import {
   trendZoomOf,
 } from '@/shared/konva/trendChart'
 import type { Widget2D } from '@web-scada/core'
+import { trendHistoryPlaybackLocked } from '@/shared/runtime/trendHistoryQuery'
 
 export interface TrendChartInteractionHandle {
   /** 设计端只有"实时预览"时才开；运行端一直开 */
@@ -131,6 +132,11 @@ export function attachTrendChartInteraction(
   const onMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (!enabled) return
     if (drag) {
+      // 回放期间历史趋势不许拖动平移时间窗
+      if (drag.widget.type === 'trendHistory' && trendHistoryPlaybackLocked()) {
+        onUp()
+        return
+      }
       const px = chartPoint(drag)
       if (!px) return
       // 在绘图区拖动 = 平移时间窗（双击还原）；不再有底部滑块
@@ -175,6 +181,8 @@ export function attachTrendChartInteraction(
     if (!px) return
     // 导出按钮：由它自己的 Konva 节点处理（会 cancelBubble 掉这里）
     if (onExportButton(hit, px.local)) return
+    // 回放期间历史趋势不许拖动平移时间窗（单击落游标仍可用）
+    if (hit.widget.type === 'trendHistory' && trendHistoryPlaybackLocked()) return
     // 拖时间窗期间先关掉图元自身的拖动（设计端拖图元），松手恢复
     const group = stage.findOne('#' + hit.widgetId) as Konva.Group | null
     const restoreDraggable = group?.draggable() ?? false

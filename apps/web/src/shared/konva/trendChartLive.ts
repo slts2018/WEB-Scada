@@ -21,7 +21,11 @@ import {
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { setTrendZoom } from '@/shared/konva/trendChart'
-import { trendHistoryQueryingOf, trendHistoryViewEpoch } from '@/shared/runtime/trendHistoryQuery'
+import {
+  trendHistoryPlaybackLocked,
+  trendHistoryQueryingOf,
+  trendHistoryViewEpoch,
+} from '@/shared/runtime/trendHistoryQuery'
 
 use([
   LineChart,
@@ -79,6 +83,8 @@ export function createTrendLiveOverlay(opts: {
     pendingSetOpts: Record<string, unknown> | null
     pendingShowFull: boolean
     pendingPan: boolean | undefined
+    /** 回放锁定时底部滑块所占的高度（CSS px，从图表底边往上）；0 = 没有滑块 */
+    lockSliderBand: number
     flushTimer: ReturnType<typeof setTimeout> | null
     flushing: boolean
     /** 上一次排队写入的 option 指纹；内容没变就不再 setOption */
@@ -349,6 +355,7 @@ export function createTrendLiveOverlay(opts: {
         pendingSetOpts: null,
         pendingShowFull: false,
         pendingPan: undefined,
+        lockSliderBand: 0,
         flushTimer: null,
         flushing: false,
         lastOptionSig: null,
@@ -381,8 +388,40 @@ export function createTrendLiveOverlay(opts: {
         }
       }
       const setPanEnabled = (on: boolean) => {
-        item!.pendingPan = on
+        // 回放期间历史趋势的拖动平移一直关着，拖完游标也不恢复
+        item!.pendingPan = on && !trendHistoryPlaybackLocked()
         enqueueFlush(item!)
+      }
+      // 回放期间：底部滑块（拖两端缩放、拖中间平移）没有禁用开关，在滑块区域拦下指针；
+      // 滚轮缩放也一并拦下。绘图区的单击落游标、拖游标、图例点选不受影响。
+      const blockLockedRange = (e: Event) => {
+        if (!trendHistoryPlaybackLocked()) return
+        if (e.type === 'wheel') {
+          e.stopImmediatePropagation()
+          e.preventDefault()
+          return
+        }
+        const me = e as MouseEvent
+        const rect = item!.el.getBoundingClientRect()
+        const scaleY = rect.height / Math.max(1, item!.el.offsetHeight)
+        const scaleX = rect.width / Math.max(1, item!.el.offsetWidth)
+        const y = (me.clientY - rect.top) / (scaleY || 1)
+        const x = (me.clientX - rect.left) / (scaleX || 1)
+        // 右上角工具箱的「框选放大」：回放期间不让点
+        if (x >= item!.el.offsetWidth - 48 && y <= 36) {
+          e.stopImmediatePropagation()
+          e.preventDefault()
+          return
+        }
+        const band = item!.lockSliderBand
+        if (band <= 0) return
+        if (y >= item!.el.offsetHeight - band) {
+          e.stopImmediatePropagation()
+          e.preventDefault()
+        }
+      }
+      for (const type of ['wheel', 'mousedown', 'pointerdown', 'touchstart', 'dblclick']) {
+        el.addEventListener(type, blockLockedRange, { capture: true, passive: false })
       }
       chart.getZr().on('mousedown', (e: { offsetX: number; offsetY: number }) => {
         if (!opts.onCursor || !inPlot(e.offsetX, e.offsetY) || !nearCursor(e.offsetX)) return
@@ -430,6 +469,11 @@ export function createTrendLiveOverlay(opts: {
       })
     }
     const { el, chart } = item
+    {
+      const dz = (slot.option as { dataZoom?: Array<{ type?: string; show?: boolean; height?: number }> }).dataZoom
+      const slider = Array.isArray(dz) ? dz.find((d) => d?.type === 'slider' && d.show !== false) : undefined
+      item.lockSliderBand = slider ? Math.max(12, Number(slider.height) || 12) + 10 : 0
+    }
     const rectKey = `${Math.max(20, Math.round(slot.rect.width))}x${Math.max(20, Math.round(slot.rect.height))}`
     const moved = el.dataset.rect !== rectKey
     place(el, slot)

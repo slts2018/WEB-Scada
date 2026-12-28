@@ -28,6 +28,7 @@ import {
   trendHistoryTimes,
   trendHistoryTimesForFirstQuery,
   trendPresetSpanMs,
+  trendHistoryPlaybackLocked,
 } from '@/shared/runtime/trendHistoryQuery'
 import {
   renderTrendChart,
@@ -522,6 +523,7 @@ export function buildTrendSpec(opts: {
     // 历史趋势才需要底部滑块与框选缩放，且只有原生叠层能真正拖得动
     slider: isHistory && native === true,
     selectZoom: isHistory && native === true,
+    lockRange: isHistory && trendHistoryPlaybackLocked(),
     // 点表开着时：图例与底部滑块让位（表头就是图例、表里就是读数），把高度留给曲线和表
     hideLegend: tableOpen,
     hideSlider: tableOpen,

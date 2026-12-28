@@ -721,6 +721,7 @@ export function trendHistoryNoticeOf(widgetId: string): { kind: 'error' | 'empty
 
 /** 设置绝对窗口（工具栏自定义区间 / 前后翻页 / 工具条上的放大缩小） */
 export function setTrendHistoryWindow(widgetId: string, from: number, to: number): void {
+  if (trendHistoryPlaybackLocked()) return
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return
   const w = ensureWidget(widgetId)
   if (w.custom && w.custom.from === from && w.custom.to === to) return
@@ -744,6 +745,7 @@ export function setTrendHistorySearch(widgetId: string, from: number, to: number
  * 跟随开着 → 继续跟随（区间随时间滚动）；没开（默认）→ 取新预设的一次静态快照。
  */
 export function setTrendHistoryPreset(widgetId: string, preset: string): void {
+  if (trendHistoryPlaybackLocked()) return
   const w = ensureWidget(widgetId, preset)
   w.preset = preset
   w.custom = null
@@ -774,6 +776,7 @@ export function zoomTrendHistoryWindow(widgetId: string, factor: number, centerM
 }
 
 export function setTrendHistoryInterval(widgetId: string, interval: string): void {
+  if (trendHistoryPlaybackLocked()) return
   const w = ensureWidget(widgetId)
   const next = TREND_INTERVAL_IDS.has(interval) ? interval : 'auto'
   if (w.runtimeInterval === next) return
@@ -790,6 +793,7 @@ export function trendHistoryIntervalOf(widgetId: string): string {
 
 /** 跟随最新：开 = 回到预设相对区间并按轮询刷新；关 = 冻结当前窗口 */
 export function setTrendHistoryFollow(widgetId: string, follow: boolean): void {
+  if (trendHistoryPlaybackLocked()) return
   const w = ensureWidget(widgetId)
   if (follow) {
     w.follow = true
@@ -823,6 +827,14 @@ const playbackTrendCreated = new Set<string>()
 let playbackTrendAt: number | null = null
 /** 本次回放的开始~结束。回放期间历史趋势的查询窗口和横轴固定为这一段，只查一次。 */
 let playbackTrendRange: TrendHistoryWindow | null = null
+
+/**
+ * 回放期间历史趋势的时间段和采样方式锁定：窗口固定为回放开始~结束。
+ * 工具条上的改窗口 / 改间隔操作一律忽略（按钮本身也会禁用）。
+ */
+export function trendHistoryPlaybackLocked(): boolean {
+  return playbackTrendAt != null
+}
 
 /** 回放时钟和回放区间。翻页会丢掉历史趋势状态，之后重新声明曲线时仍按这里的区间取窗口。 */
 export function setTrendHistoryPlaybackClock(
@@ -907,6 +919,7 @@ export function trendHistoryFollowOf(widgetId: string): boolean {
  * 自己设过的绝对窗口（自定义区间 / 缩放 / 报警跳转）则原样重查。
  */
 export function refreshTrendHistory(widgetId: string, force = true): void {
+  if (trendHistoryPlaybackLocked()) return
   const w = widgets.get(widgetId)
   if (!w) return
   if (w.autoFrozen) {

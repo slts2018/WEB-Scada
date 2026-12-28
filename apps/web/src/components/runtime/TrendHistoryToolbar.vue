@@ -66,6 +66,7 @@ import {
   zoomTrendHistoryWindow,
   setTrendToolbarMeasuredHeight,
 } from '@/shared/runtime/trendHistoryQuery'
+import { usePlaybackStore } from '@/stores/playback'
 import { useTagStore } from '@/stores/tag'
 import {
   forgetTrendToolbar,
@@ -227,7 +228,11 @@ function onDocPointerDown(e: PointerEvent): void {
 }
 const emit = defineEmits<{ change: []; toggleFullscreen: [] }>()
 const querying = ref(false)
-const canEdit = () => props.allowEdit !== false && !querying.value
+const playbackStore = usePlaybackStore()
+/** 回放期间：时间段和采样方式锁定，相关控件禁用；点表 / 导出 / 最大化不受影响 */
+// 只看回放状态（响应式）。模块里的回放时钟不是响应式的，退出时先改回放状态、后清时钟，读它会停在锁定。
+const playbackLocked = computed(() => playbackStore.active)
+const canEdit = () => props.allowEdit !== false && !querying.value && !playbackLocked.value
 
 const interval = ref('auto')
 /** 与当前窗口跨度吻合的预设；对不上（手改起止、缩放、平移）就空着 */
@@ -554,6 +559,13 @@ watch(
   () => syncCursor(),
 )
 
+// 进入 / 退出回放：丢掉回放前没提交的草稿，让条上的间隔和起止跟着当前窗口走
+watch(playbackLocked, () => {
+  draftDirty.value = false
+  editingField.value = null
+  sync()
+})
+
 watch(
   () => `${alarmBands.value.length > 0}|${props.fullscreenSupported !== false}`,
   () => {
@@ -603,6 +615,7 @@ function onDraftToChange(): void {
  * 原始点：开始用条上的开始时间，结束 = 开始 + 长度。
  */
 function searchDraft(): void {
+  if (playbackLocked.value) return
   let to = toAt.value?.getTime()
   let from = fromAt.value?.getTime()
   if (interval.value === 'raw') {
@@ -659,6 +672,7 @@ function applyInterval(): void {
 }
 
 function refresh(): void {
+  if (playbackLocked.value) return
   refreshTrendHistory(props.widgetId)
   after()
 }
