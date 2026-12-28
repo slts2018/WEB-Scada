@@ -665,6 +665,8 @@ export function createRuntimeStage(
     if (visual.visible === false) {
       clearBlink(widgetId)
       node.visible(false)
+      // 隐藏时作废外观指纹：之后再显示时若外观与上次可见时相同，不能因指纹相同而跳过 node.visible(show)
+      lastApplySig.delete(widgetId)
       widgetLayer.batchDraw()
       if (isTrendWidget(visual)) syncTrendOverlays()
       return
