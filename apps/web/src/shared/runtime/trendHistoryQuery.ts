@@ -589,9 +589,6 @@ export function requestTrendHistory(
     changed = true
   }
   if (playbackTrendAt != null) {
-    if (playbackTrendCreated.has(widgetId) && playbackTrendSpans.has(widgetId)) {
-      playbackTrendSpans.set(widgetId, Math.max(1000, trendPresetSpanMs(w.preset)))
-    }
     applyTrendHistoryPlayback(widgetId, playbackTrendAt)
   }
   if (changed) {
@@ -611,8 +608,14 @@ export function requestTrendHistory(
 export function trendHistorySeries(widgetId: string, tagId: string): Array<number | null> | undefined {
   const curve = widgets.get(widgetId)?.series.get(tagId)
   if (!curve || !curve.t.length) return undefined
-  const values = curve.v.slice()
-  if (curve.live && curve.live.t > (curve.t[curve.t.length - 1] ?? 0)) values.push(curve.live.v)
+  const values = curve.v.slice(0, playbackVisibleCount(curve.t))
+  if (
+    curve.live &&
+    curve.live.t > (curve.t[curve.t.length - 1] ?? 0) &&
+    playbackLiveVisible(curve.live.t)
+  ) {
+    values.push(curve.live.v)
+  }
   return values
 }
 
@@ -620,8 +623,14 @@ export function trendHistorySeries(widgetId: string, tagId: string): Array<numbe
 export function trendHistoryTimes(widgetId: string, tagId: string): number[] | undefined {
   const curve = widgets.get(widgetId)?.series.get(tagId)
   if (!curve || !curve.t.length) return undefined
-  const times = curve.t.slice()
-  if (curve.live && curve.live.t > (curve.t[curve.t.length - 1] ?? 0)) times.push(curve.live.t)
+  const times = curve.t.slice(0, playbackVisibleCount(curve.t))
+  if (
+    curve.live &&
+    curve.live.t > (curve.t[curve.t.length - 1] ?? 0) &&
+    playbackLiveVisible(curve.live.t)
+  ) {
+    times.push(curve.live.t)
+  }
   return times
 }
 
@@ -640,8 +649,14 @@ export function trendHistoryTimesForFirstQuery(widgetId: string): number[] | und
 export function trendHistoryQualities(widgetId: string, tagId: string): Array<string | null> | undefined {
   const curve = widgets.get(widgetId)?.series.get(tagId)
   if (!curve || !curve.t.length) return undefined
-  const out = curve.q.slice()
-  if (curve.live && curve.live.t > (curve.t[curve.t.length - 1] ?? 0)) out.push(curve.live.q)
+  const out = curve.q.slice(0, playbackVisibleCount(curve.t))
+  if (
+    curve.live &&
+    curve.live.t > (curve.t[curve.t.length - 1] ?? 0) &&
+    playbackLiveVisible(curve.live.t)
+  ) {
+    out.push(curve.live.q)
+  }
   return out
 }
 
@@ -822,17 +837,34 @@ export interface TrendHistoryPlaybackBackup {
 }
 
 const playbackTrendBackups = new Map<string, TrendHistoryPlaybackBackup>()
-const playbackTrendSpans = new Map<string, number>()
 const playbackTrendCreated = new Set<string>()
 let playbackTrendAt: number | null = null
+/** 本次回放的开始~结束。回放期间历史趋势的查询窗口和横轴固定为这一段，只查一次。 */
+let playbackTrendRange: TrendHistoryWindow | null = null
+/** 上一次通知画面的回放时刻，用来判断曲线延伸位置是否变了 */
+let playbackTrendNotifiedAt: number | null = null
 
-/** 回放时钟。翻页会丢掉历史趋势状态，之后重新声明曲线时仍按这个时刻取窗口。 */
-export function setTrendHistoryPlaybackClock(atMs: number | null): void {
+/** 回放时钟和回放区间。翻页会丢掉历史趋势状态，之后重新声明曲线时仍按这里的区间取窗口。 */
+export function setTrendHistoryPlaybackClock(
+  atMs: number | null,
+  range?: { from: number; to: number } | null,
+): void {
   playbackTrendAt = atMs != null && Number.isFinite(atMs) ? Math.round(atMs) : null
-  if (playbackTrendAt == null) playbackTrendCreated.clear()
+  if (playbackTrendAt == null) {
+    playbackTrendCreated.clear()
+    playbackTrendRange = null
+    playbackTrendNotifiedAt = null
+    return
+  }
+  if (range && Number.isFinite(range.from) && Number.isFinite(range.to) && range.to > range.from) {
+    playbackTrendRange = { from: Math.round(range.from), to: Math.round(range.to) }
+  }
 }
 
-/** 回放：历史趋势时间轴右端跟到回放时刻，跨度保持进入回放前的窗口长度。 */
+/**
+ * 回放：历史趋势窗口固定为回放开始~结束，只在窗口还不是这一段时查询一次。
+ * 回放时刻变化只改变曲线画到哪里（见 playbackVisibleCount），不重新查库。
+ */
 export function applyTrendHistoryPlayback(widgetId: string, atMs: number): void {
   if (!Number.isFinite(atMs)) return
   const w = ensureWidget(widgetId)
@@ -844,21 +876,45 @@ export function applyTrendHistoryPlayback(widgetId: string, atMs: number): void 
       autoFrozen: w.autoFrozen,
       follow: w.follow,
     })
-    const win = effectiveTrendWindow(w)
-    playbackTrendSpans.set(widgetId, Math.max(1000, win.to - win.from))
+    // 进入回放前接上的实时尾点不属于这段历史，去掉
+    for (const curve of w.series.values()) curve.live = null
   }
-  const span = playbackTrendSpans.get(widgetId) ?? 60 * 60 * 1000
-  const to = Math.round(atMs)
-  const from = to - span
-  if (w.custom && w.custom.from === from && w.custom.to === to && !w.follow) return
-  w.follow = false
-  w.custom = { from, to }
-  w.customRange = { from, to }
-  w.autoFrozen = false
-  bumpViewEpoch(widgetId)
-  w.dirty = true
-  emitLoaded()
-  scheduleFlush()
+  const nextAt = Math.round(atMs)
+  playbackTrendAt = nextAt
+  const range = playbackTrendRange ?? { from: nextAt, to: nextAt + 1000 }
+  const from = range.from
+  const to = range.to
+  const windowSame = Boolean(w.custom && w.custom.from === from && w.custom.to === to && !w.follow)
+  const clockChanged = playbackTrendNotifiedAt !== nextAt
+  playbackTrendNotifiedAt = nextAt
+  if (!windowSame) {
+    w.follow = false
+    w.custom = { from, to }
+    w.customRange = { from, to }
+    w.autoFrozen = false
+    bumpViewEpoch(widgetId)
+    w.dirty = true
+    scheduleFlush()
+  }
+  if (!windowSame || clockChanged) emitLoaded()
+}
+
+/** 回放中曲线只画到当前回放时刻：返回时间序列里 t <= 回放时刻的点数（时间已升序） */
+function playbackVisibleCount(times: number[]): number {
+  if (playbackTrendRange == null || playbackTrendAt == null) return times.length
+  const cut = playbackTrendAt
+  let lo = 0
+  let hi = times.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if ((times[mid] ?? Infinity) <= cut) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+function playbackLiveVisible(liveT: number): boolean {
+  return playbackTrendRange == null || playbackTrendAt == null || liveT <= playbackTrendAt
 }
 
 /** 退出回放：恢复进入回放前的历史趋势窗口。 */
@@ -875,7 +931,8 @@ export function restoreTrendHistoryPlayback(): void {
     w.dirty = true
   }
   playbackTrendBackups.clear()
-  playbackTrendSpans.clear()
+  playbackTrendRange = null
+  playbackTrendNotifiedAt = null
   playbackTrendCreated.clear()
   playbackTrendAt = null
   scheduleFlush()

@@ -11,6 +11,7 @@ import {
   trendPresetSpanMs,
 } from '@/shared/runtime/trendHistoryQuery'
 import { useTagStore } from '@/stores/tag'
+import { usePlaybackStore } from '@/stores/playback'
 
 function pageWidgets(page: Page2D): Widget2D[] {
   return (page.layers ?? []).flatMap((layer) => layer.widgets ?? [])
@@ -44,7 +45,8 @@ function parseTimeMs(text: string | undefined): number | null {
 
 /** 回放时按「回放时刻」为右端，用与实时相同的进页窗口规则填曲线缓冲。 */
 export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<void> {
-  setTrendHistoryPlaybackClock(atMs)
+  const playback = usePlaybackStore()
+  setTrendHistoryPlaybackClock(atMs, { from: playback.startMs, to: playback.endMs })
   for (const widget of pageWidgets(page)) {
     if (widget.visible === false) continue
     if (widget.type === 'trendHistory') applyTrendHistoryPlayback(widget.id, atMs)
