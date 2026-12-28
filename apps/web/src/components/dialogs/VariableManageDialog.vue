@@ -191,7 +191,15 @@ const valueSnap = shallowRef<Record<string, TagValue>>({})
 let valueTimer: ReturnType<typeof setInterval> | null = null
 
 function pumpValueSnap() {
-  valueSnap.value = { ...tags.values }
+  // 只拷当前页要显示的值；订阅已限制为当前页，当前页的值仍由实时推送持续更新。
+  const src = tags.values
+  const next: Record<string, TagValue> = {}
+  for (const row of pagedTags.value) {
+    const id = row.meta.tagId
+    const v = id ? src[id] : undefined
+    if (v) next[id] = v
+  }
+  valueSnap.value = next
 }
 
 function startValueTick() {
@@ -238,6 +246,26 @@ watch(
   { flush: 'sync' },
 )
 
+// 变量表的 watch 订阅只包含当前页 pagedTags 的变量，不订阅全部变量。
+// 关闭时不改订阅，由关闭分支按原方式 clearWatchSubscription。
+function syncCurrentPageWatch() {
+  if (!props.modelValue) return
+  tags.setWatchSubscription(pagedTags.value.map((row) => row.meta.tagId).filter(Boolean))
+}
+
+// 翻页、改每页条数、改分组筛选（以及增删变量导致当前页变化）后，订阅改成新的当前页。
+watch(
+  () =>
+    props.modelValue
+      ? pagedTags.value.map((row) => row.meta.tagId).filter(Boolean).join('\n')
+      : null,
+  () => {
+    if (!props.modelValue) return
+    syncCurrentPageWatch()
+    pumpValueSnap()
+  },
+)
+
 function close() {
   emit('update:modelValue', false)
 }
@@ -269,7 +297,7 @@ async function refresh() {
   loading.value = true
   try {
     await Promise.all([tags.hydrateFromServer(), devices.hydrateFromServer()])
-    tags.setWatchSubscription(tags.metas.map((m) => m.tagId).filter(Boolean))
+    syncCurrentPageWatch()
     pumpValueSnap()
     tags.connectRealtime()
   } catch {
@@ -309,7 +337,7 @@ watch(
     if (open) {
       currentPage.value = 1
       startValueTick()
-      tags.setWatchSubscription(tags.metas.map((m) => m.tagId).filter(Boolean))
+      syncCurrentPageWatch()
       void refresh()
     } else {
       stopValueTick()
