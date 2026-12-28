@@ -73,6 +73,12 @@ function placeBallAtCollapseButton(): void {
 }
 
 function collapsePanel(): void {
+  // 还没进入回放（或已退出回放）：按钮是「关闭」，只关面板，不出现悬浮球
+  if (!playback.active) {
+    collapsedToBall.value = false
+    playback.closePanel()
+    return
+  }
   placeBallAtCollapseButton()
   playback.closePanel()
   collapsedToBall.value = true
@@ -472,7 +478,7 @@ watch(
     >
       <div class="playback-panel-head" @mousedown="onDragStart">
         <strong>历史回放</strong>
-        <button ref="collapseBtnEl" type="button" class="link" @click="collapsePanel()">收起</button>
+        <button ref="collapseBtnEl" type="button" class="link" @click="collapsePanel()">{{ playback.active ? '收起' : '关闭' }}</button>
       </div>
 
       <div class="row range-row">
