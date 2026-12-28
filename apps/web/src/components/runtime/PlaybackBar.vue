@@ -26,6 +26,28 @@ let chartTimer: number | null = null
 let chartSyncing = false
 let chartQueued = false
 
+/** 进度条手柄时间提示：仅手柄悬停或拖动时显示 */
+const scrubHover = ref(false)
+const scrubDragging = ref(false)
+/** 拖动中用本地百分比，悬停用手柄当前位置 */
+const scrubDragPct = ref<number | null>(null)
+
+const scrubTipVisible = computed(() => scrubDragging.value || scrubHover.value)
+const scrubTipPct = computed(() => {
+  if (scrubDragging.value && scrubDragPct.value != null) return scrubDragPct.value
+  return playback.progress
+})
+const scrubTipMs = computed(() => {
+  const span = Math.max(1, playback.endMs - playback.startMs)
+  return playback.startMs + span * Math.min(1, Math.max(0, scrubTipPct.value))
+})
+const scrubTipStyle = computed(() => {
+  const pct = Math.min(1, Math.max(0, scrubTipPct.value)) * 100
+  // 两端改锚点，避免提示条被面板裁掉半截
+  const transform = pct < 10 ? 'translateX(0)' : pct > 90 ? 'translateX(-100%)' : 'translateX(-50%)'
+  return { left: `${pct}%`, transform }
+})
+
 /** 画面上的「回放」控件点击：展开面板；面板已展开时收起 */
 function onPlaybackWidgetToggle() {
   if (playback.panelOpen) playback.closePanel()
@@ -69,6 +91,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener(RUNTIME_PLAYBACK_TOGGLE_EVENT, onPlaybackWidgetToggle)
   onDragEnd()
+  onScrubPointerUp()
   if (chartTimer != null) {
     window.clearTimeout(chartTimer)
     chartTimer = null
@@ -97,6 +120,48 @@ const panelStyle = computed(() => ({
   transform: `translate(${panelOffset.value.x}px, ${panelOffset.value.y}px)`,
 }))
 
+function scrubPctFromClientX(el: HTMLInputElement, clientX: number): number {
+  const rect = el.getBoundingClientRect()
+  if (rect.width <= 0) return 0
+  return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+}
+
+/** 只在拇指附近悬停才出提示（轨道其它位置不弹） */
+function isNearScrubThumb(el: HTMLInputElement, clientX: number): boolean {
+  const rect = el.getBoundingClientRect()
+  if (rect.width <= 0) return false
+  const thumbX = rect.left + playback.progress * rect.width
+  return Math.abs(clientX - thumbX) <= 14
+}
+
+function onScrubPointerMove(ev: MouseEvent) {
+  const el = ev.currentTarget as HTMLInputElement
+  if (scrubDragging.value) {
+    scrubDragPct.value = scrubPctFromClientX(el, ev.clientX)
+    return
+  }
+  scrubHover.value = isNearScrubThumb(el, ev.clientX)
+}
+
+function onScrubPointerLeave() {
+  if (!scrubDragging.value) scrubHover.value = false
+}
+
+function onScrubPointerUp() {
+  scrubDragging.value = false
+  scrubDragPct.value = null
+  window.removeEventListener('mouseup', onScrubPointerUp)
+}
+
+function onScrubPointerDown(ev: MouseEvent) {
+  if (ev.button !== 0) return
+  const el = ev.currentTarget as HTMLInputElement
+  if (el.disabled) return
+  scrubDragging.value = true
+  scrubHover.value = true
+  scrubDragPct.value = scrubPctFromClientX(el, ev.clientX)
+  window.addEventListener('mouseup', onScrubPointerUp)
+}
 function formatTime(ms: number): string {
   if (!ms) return '--'
   const d = new Date(ms)
@@ -135,8 +200,12 @@ function togglePlay() {
 }
 
 async function onScrub(pct: number) {
+  const clamped = Math.min(1, Math.max(0, pct))
+  scrubDragPct.value = clamped
+  scrubDragging.value = true
+  scrubHover.value = true
   const span = Math.max(1, playback.endMs - playback.startMs)
-  const at = playback.startMs + span * Math.min(1, Math.max(0, pct))
+  const at = playback.startMs + span * clamped
   const ids = collectTagIds()
   playback.pause()
   await playback.seek(at, ids)
@@ -226,13 +295,21 @@ watch(
       </div>
 
       <div class="row scrub">
+        <div
+          v-if="scrubTipVisible && playback.active"
+          class="scrub-tip"
+          :style="scrubTipStyle"
+        >{{ formatTime(scrubTipMs) }}</div>
         <input
           class="scrubber"
           type="range"
           min="0"
           max="1000"
-          :value="Math.round(playback.progress * 1000)"
+          :value="Math.round((scrubDragging && scrubDragPct != null ? scrubDragPct : playback.progress) * 1000)"
           :disabled="!playback.active"
+          @mousedown="onScrubPointerDown"
+          @mousemove="onScrubPointerMove"
+          @mouseleave="onScrubPointerLeave"
           @input="onScrub(Number(($event.target as HTMLInputElement).value) / 1000)"
         />
       </div>
@@ -309,10 +386,29 @@ watch(
   flex-wrap: wrap;
 }
 .scrub {
+  position: relative;
   width: 100%;
+  padding-top: 26px;
+  overflow: visible;
 }
 .scrubber {
   width: 100%;
+}
+.scrub-tip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #1e293b;
+  border: 1px solid #38bdf8;
+  color: #f8fafc;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 .hint {
   color: #94a3b8;

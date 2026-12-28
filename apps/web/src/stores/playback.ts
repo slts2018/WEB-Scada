@@ -175,7 +175,8 @@ export const usePlaybackStore = defineStore('playback', () => {
           values.value = map
           alarms.value = snap.alarms ?? []
           lastFetchAt = target
-          currentMs.value = target
+          // 播放中快照较慢时，时钟已由 tick 往前走；不要用过期 target 回拨，否则 2× 会看起来偏慢
+          if (!playing.value) currentMs.value = target
           useTagStore().applyPlaybackSnapshot(map, alarms.value)
         } catch (e) {
           if (!active.value || my !== seekGen) return

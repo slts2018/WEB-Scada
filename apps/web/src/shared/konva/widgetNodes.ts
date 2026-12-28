@@ -20,6 +20,7 @@ import { ensureGeo, geoReady } from '@/shared/echart/geo'
 import { renderEchart } from '@/shared/echart/render'
 import { useProjectStore } from '@/stores/project'
 import { useTagStore } from '@/stores/tag'
+import { usePlaybackStore } from '@/stores/playback'
 import {
   resolveEchartEnterRange,
   trendHistoryQualities,
@@ -2677,8 +2678,21 @@ function echartPaintTimeRange(
   } catch {
     /* 标签仓库未就绪时用 5 秒窗口 */
   }
-  // 没有采样时不要用墙钟铺一个进页空窗，否则会出现「轴在走、图是空的」。
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return null
+  // 没有采样：实时态不铺空轴；回放态用回放时刻铺进页窗口，清掉进入前的旧曲线。
+  if (!Number.isFinite(min) || !Number.isFinite(max)) {
+    try {
+      const playback = usePlaybackStore()
+      if (playback.active && playback.currentMs > 0) {
+        max = playback.currentMs
+        min = max - span
+        if (max <= min) max = min + 1
+        return { min, max }
+      }
+    } catch {
+      /* pinia 未就绪 */
+    }
+    return null
+  }
   // 右沿跟最后采样，窗口宽度固定为进页跨度。不要在数据被拉宽时把左沿留在首点。
   min = max - span
   if (max <= min) max = min + 1

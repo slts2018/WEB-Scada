@@ -723,15 +723,20 @@ function applyBoundCurves(
     const color = item.color || CURVE_COLORS[index % CURVE_COLORS.length]
     const prevLine = template.lineStyle && typeof template.lineStyle === 'object' ? template.lineStyle : {}
     const prevItem = template.itemStyle && typeof template.itemStyle === 'object' ? template.itemStyle : {}
-    const data =
-      useTime && times && times.length >= 1
-        ? pairTimeData(values, times, curveGapBreakMs(bound.lineScanPeriods?.[index]))
+    const timedData = Boolean(useTime && times && times.length >= 1)
+    // 有绑定变量但无历史点时仍走时间轴：空 series + timeRange，不要塞类别轴 null（会把 null 当 [t,v] 读崩）
+    const data = timedData
+      ? pairTimeData(values, times!, curveGapBreakMs(bound.lineScanPeriods?.[index]))
+      : useTime
+        ? ([] as Array<[number, number | null]>)
         : values.length >= categoryLen
           ? values
           : [...Array<number | null>(categoryLen - values.length).fill(null), ...values]
-    const filled = useTime
-      ? (data as Array<[number, number | null]>).filter((point) => point[1] != null).length
-      : (data as Array<number | null>).filter((value) => value != null).length
+    const filled = timedData
+      ? (data as Array<[number, number | null]>).filter((point) => point != null && point[1] != null).length
+      : useTime
+        ? 0
+        : (data as Array<number | null>).filter((value) => value != null).length
     const next: Record<string, unknown> = {
       ...template,
       name: item.label.trim() || `曲线${index + 1}`,
