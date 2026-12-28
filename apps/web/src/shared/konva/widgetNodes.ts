@@ -12,6 +12,7 @@ import {
   echartItems,
   echartLegendKey,
   echartLegendToggleable,
+  echartOverlayLegendMetrics,
   echartSignature,
   type EchartBound,
 } from '@/shared/echart/content'
@@ -2366,11 +2367,12 @@ function syncEchartLegend(shape: Konva.Group, widget: Widget2D): void {
   }
   shape.findOne('.echart-legend')?.destroy()
   shape.setAttr('echartLegendKey', legendKey)
-  const swatch = Math.max(8, Math.round(font * 0.7))
-  const gap = 14
-  const padX = 10
-  const padBottom = 6
-  const rowH = font + 8
+  const metrics = echartOverlayLegendMetrics(echartAxisFont(widget.props) || 12)
+  const swatch = metrics.swatch
+  const gap = metrics.gap
+  const padX = metrics.padX
+  const padBottom = metrics.padBottom
+  const rowH = metrics.rowH
   type Entry = { item: (typeof items)[number]; index: number; key: string; label: string; width: number }
   const entries: Entry[] = items.map((item, index) => {
     const label = item.label.trim() || `项${index + 1}`
@@ -2497,6 +2499,37 @@ function bumpEchartPaint(widgetId: string, ok: boolean): void {
   slot.__scadaEchartPaint = prev
 }
 
+/** 同一帧里离屏 ECharts 全量重绘很贵；9 张图同步 setOption 会把帧间隔抬到 50~100ms。 */
+const ECHART_PAINTS_PER_FRAME = 2
+let echartPaintsThisFrame = 0
+let echartPaintFrameRaf = 0
+const echartPaintRetries = new Map<string, { shape: Konva.Group; widget: Widget2D }>()
+let echartPaintRetryRaf = 0
+
+function takeEchartPaintSlot(): boolean {
+  if (typeof requestAnimationFrame === 'function' && !echartPaintFrameRaf) {
+    echartPaintFrameRaf = requestAnimationFrame(() => {
+      echartPaintFrameRaf = 0
+      echartPaintsThisFrame = 0
+    })
+  }
+  if (echartPaintsThisFrame >= ECHART_PAINTS_PER_FRAME) return false
+  echartPaintsThisFrame += 1
+  return true
+}
+
+function scheduleEchartPaintRetry(shape: Konva.Group, widget: Widget2D): void {
+  echartPaintRetries.set(widget.id, { shape, widget })
+  if (typeof requestAnimationFrame !== 'function') return
+  if (echartPaintRetryRaf) return
+  echartPaintRetryRaf = requestAnimationFrame(() => {
+    echartPaintRetryRaf = 0
+    const jobs = [...echartPaintRetries.values()]
+    echartPaintRetries.clear()
+    for (const job of jobs) paintEchartShape(job.shape, job.widget)
+  })
+}
+
 function paintEchartShape(shape: Konva.Group, widget: Widget2D): boolean {
   const variant = String(widget.props.variant || 'line-basic')
   const box = echartPaintBox(shape, widget)
@@ -2520,6 +2553,15 @@ function paintEchartShape(shape: Konva.Group, widget: Widget2D): boolean {
     }
     syncEchartLegend(shape, widget)
     return true
+  }
+  // 旧位图先留着：这一帧画满配额就改到下一帧，避免 9 张图串行堵主线程。
+  if (!takeEchartPaintSlot()) {
+    const existing = shape.findOne('.chart') as Konva.Image | null
+    if (existing?.image()) {
+      scheduleEchartPaintRetry(shape, widget)
+      syncEchartLegend(shape, widget)
+      return true
+    }
   }
   const image = shape.findOne('.chart') as Konva.Image | null
   const prev = image?.image()

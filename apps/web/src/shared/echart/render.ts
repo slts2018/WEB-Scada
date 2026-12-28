@@ -27,7 +27,7 @@ import {
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { isMapPreset } from './catalog'
-import { applyEchartBound, echartContentKind, echartSignature, fitEchartCalendar, type EchartBound } from './content'
+import { applyEchartBound, echartContentKind, echartOverlayLegendGridBottom, echartLegendToggleable, echartSignature, fitEchartCalendar, ECHART_AXIS_FONT_DEFAULT, type EchartBound } from './content'
 import { geoReady } from './geo'
 import { applySharedBarGeometry, buildEchartOption, buildEchartThumbOption } from './options'
 
@@ -233,6 +233,24 @@ export function renderEchart(
     }
     const option = thumb ? buildEchartThumbOption(variant) : buildEchartOption(variant)
     if (!thumb && bound) applyEchartBound(variant, option, bound)
+    if (
+      !thumb &&
+      bound &&
+      echartLegendToggleable(variant) &&
+      option.grid &&
+      typeof option.grid === 'object' &&
+      !Array.isArray(option.grid)
+    ) {
+      const labels = bound.items.map((item, index) => item.label.trim() || `项${index + 1}`)
+      const bottom = echartOverlayLegendGridBottom(
+        labels,
+        w,
+        axisFont > 0 ? axisFont : ECHART_AXIS_FONT_DEFAULT,
+        scale,
+      )
+      const prevTop = Number((option.grid as { top?: number }).top) || 0
+      option.grid = { ...(option.grid as object), top: Math.max(20, prevTop), bottom }
+    }
     if (!thumb && axisFont > 0) applyAxisFont(option, axisFont * scale)
     if (!thumb) applyReadableMarks(variant, option, w, h, scale)
     // 离屏快照必须关掉动画，否则第一帧系列还没画出来（折线/柱/饼/散点/桑基会整图空白）。

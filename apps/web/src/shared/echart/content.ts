@@ -364,6 +364,86 @@ export function echartLegendKey(item: { tagId?: string; label: string }, index: 
   return item.tagId || item.label.trim() || `#${index}`
 }
 
+
+/** Konva 叠层图例字号/行高（与 widgetNodes.syncEchartLegend 保持一致） */
+export function echartOverlayLegendMetrics(axisFont: number): {
+  font: number
+  swatch: number
+  gap: number
+  padX: number
+  padBottom: number
+  rowH: number
+} {
+  const font = Math.max(11, Math.round((axisFont || ECHART_AXIS_FONT_DEFAULT) * 0.95))
+  return {
+    font,
+    swatch: Math.max(8, Math.round(font * 0.7)),
+    gap: 14,
+    padX: 10,
+    padBottom: 6,
+    rowH: font + 8,
+  }
+}
+
+/**
+ * 估算底部叠层图例会占几行、多高（CSS/图元像素）。
+ * measure 可注入真实 Konva 测宽；缺省按中英文字宽粗估，供离屏 ECharts 预留 grid.bottom。
+ */
+export function estimateEchartOverlayLegendRows(
+  labels: string[],
+  width: number,
+  axisFont: number,
+  measure?: (text: string, fontSize: number) => number,
+): { rows: number; height: number; font: number; rowH: number } {
+  const m = echartOverlayLegendMetrics(axisFont)
+  if (!labels.length) return { rows: 0, height: 0, font: m.font, rowH: m.rowH }
+  const measureText =
+    measure ??
+    ((text: string, fontSize: number) => {
+      let w = 0
+      for (const ch of text) {
+        w += /[一-鿿]/.test(ch) ? fontSize : fontSize * 0.62
+      }
+      return w
+    })
+  const maxW = Math.max(40, width - m.padX * 2)
+  let rows = 1
+  let rowWidth = 0
+  let count = 0
+  for (const raw of labels) {
+    const label = String(raw || '').trim() || '项'
+    const entryW = m.swatch + 6 + measureText(label, m.font)
+    const next = count ? rowWidth + m.gap + entryW : entryW
+    if (count && next > maxW) {
+      rows += 1
+      rowWidth = entryW
+      count = 1
+    } else {
+      rowWidth = next
+      count += 1
+    }
+  }
+  return { rows, height: Math.max(m.rowH, rows * m.rowH), font: m.font, rowH: m.rowH }
+}
+
+/** 离屏画布里给叠层图例留的 grid.bottom（画布像素 = CSS 高 × renderScale） */
+export function echartOverlayLegendGridBottom(
+  labels: string[],
+  cssWidth: number,
+  axisFont: number,
+  renderScale: number,
+  measure?: (text: string, fontSize: number) => number,
+): number {
+  const layout = estimateEchartOverlayLegendRows(labels, cssWidth, axisFont, measure)
+  const scale = Math.max(1, renderScale)
+  const font = axisFont > 0 ? axisFont : ECHART_AXIS_FONT_DEFAULT
+  // containLabel:true 会把时间轴文字也算进 bottom 这一带，所以：
+  // 轴标签带 + 图例带 + 半行空隙，避免最后一行图例压到刻度。
+  const axisBandCss = Math.max(28, Math.round(font * 2))
+  const legendBandCss = Math.max(0, layout.height) + Math.round(layout.rowH * 0.35) + 8
+  return Math.max(80, Math.ceil((axisBandCss + legendBandCss) * scale))
+}
+
 /** 折线/面积/柱/条/饼等：位图上的 ECharts 图例点不到，要用 Konva 叠层图例。 */
 export function echartLegendToggleable(variant: string): boolean {
   const v = String(variant || "")
@@ -797,8 +877,9 @@ export function applyEchartBound(variant: string, option: Record<string, unknown
   // 运行页顶栏已经有画面名，图内不再画标题，避免和 Y 轴顶刻度、叠层图例挤在左上角。
   option.title = { show: false }
   if (echartLegendToggleable(variant) && option.grid && typeof option.grid === 'object' && !Array.isArray(option.grid)) {
-    // 叠层图例改到底部居中：containLabel 下 bottom 是图+轴标签下方的空带，留给图例，避免和时间轴、Y 轴重叠。
-    option.grid = { ...(option.grid as object), top: 20, bottom: 80 }
+    // 叠层图例在底部：这里只抬高 top。bottom 由 renderEchart 按图例行数×renderScale 写入，
+    // 固定 80 在 2x 离屏画布上只剩 40 CSS 像素，6~9 条曲线换行后会压住时间轴。
+    option.grid = { ...(option.grid as object), top: 20 }
   }
   if (!first) return
 
