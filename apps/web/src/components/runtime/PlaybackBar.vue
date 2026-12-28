@@ -4,6 +4,7 @@ import { usePlaybackStore, type PlaybackSpeed } from '@/stores/playback'
 import { useProjectStore } from '@/stores/project'
 import { useTagStore } from '@/stores/tag'
 import { syncPlaybackCharts, clearPlaybackCharts } from '@/shared/runtime/playbackCharts'
+import { trendHistoryLoadingCount } from '@/shared/runtime/trendHistoryQuery'
 import type { Page2D } from '@web-scada/core'
 import { RUNTIME_PLAYBACK_TOGGLE_EVENT } from '@/shared/runtime/runtimeActionWidgets'
 
@@ -12,6 +13,35 @@ const project = useProjectStore()
 const tags = useTagStore()
 
 const rangeDraft = ref<[Date, Date] | null>(null)
+
+/**
+ * 「查询」：点了查询并等回放数据（快照 + 历史趋势整段原始点）准备好之后，
+ * 进度条和下面的播放 / 倍速 / 退出才能用。查询后又改了起止时间，要重新查询。
+ */
+const querying = ref(false)
+const queriedRange = ref<{ from: number; to: number } | null>(null)
+
+function draftRange(): { from: number; to: number } | null {
+  const v = rangeDraft.value
+  if (!v || v.length !== 2) return null
+  const from = v[0]?.getTime()
+  const to = v[1]?.getTime()
+  if (!Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return null
+  return { from, to }
+}
+
+const rangeChangedSinceQuery = computed(() => {
+  const q = queriedRange.value
+  if (!q) return true
+  const d = draftRange()
+  if (!d) return true
+  return d.from !== q.from || d.to !== q.to
+})
+
+/** 已查询完成，且起止时间没再改过 */
+const controlsReady = computed(
+  () => playback.active && !querying.value && queriedRange.value != null && !rangeChangedSinceQuery.value,
+)
 
 /** 面板拖动：相对左下角默认位置的偏移 */
 const panelOffset = ref({ x: 0, y: 0 })
@@ -170,26 +200,55 @@ function formatTime(ms: number): string {
 }
 
 function onRangeChange(v: [Date, Date] | null) {
+  // 只改草稿；点「查询」后才应用这段起止时间
   rangeDraft.value = v
-  if (!v || v.length !== 2) return
-  playback.setRange(v[0].getTime(), v[1].getTime())
 }
 
-async function startPlayback() {
-  if (rangeDraft.value && rangeDraft.value.length === 2) {
-    playback.setRange(rangeDraft.value[0].getTime(), rangeDraft.value[1].getTime())
+async function waitHistoryTrendsLoaded(): Promise<void> {
+  // 历史趋势的查询在微任务里合并发出，先等它开始
+  await new Promise((r) => window.setTimeout(r, 50))
+  const deadline = Date.now() + 180_000
+  while (trendHistoryLoadingCount() > 0 && Date.now() < deadline) {
+    await new Promise((r) => window.setTimeout(r, 100))
   }
-  const ids = collectTagIds()
-  const ok = await playback.enter(ids)
-  if (ok) await refreshCharts()
+}
+
+async function queryPlayback() {
+  if (querying.value) return
+  const d = draftRange()
+  if (!d) {
+    playback.error = '请选择有效的开始/结束时间'
+    return
+  }
+  querying.value = true
+  queriedRange.value = null
+  try {
+    playback.pause()
+    playback.setRange(d.from, d.to)
+    if (!playback.active) {
+      const ok = await playback.enter(collectTagIds())
+      if (!ok) return
+    } else {
+      playback.currentMs = d.from
+      await playback.seek(d.from, collectTagIds())
+    }
+    await refreshCharts()
+    await waitHistoryTrendsLoaded()
+    queriedRange.value = { from: d.from, to: d.to }
+  } finally {
+    querying.value = false
+  }
 }
 
 async function stopPlayback() {
+  if (!controlsReady.value) return
   await playback.exit()
   clearPlaybackCharts()
+  queriedRange.value = null
 }
 
 function togglePlay() {
+  if (!controlsReady.value) return
   const ids = collectTagIds()
   if (playback.playing) {
     playback.pause()
@@ -200,6 +259,7 @@ function togglePlay() {
 }
 
 async function onScrub(pct: number) {
+  if (!controlsReady.value) return
   const clamped = Math.min(1, Math.max(0, pct))
   scrubDragPct.value = clamped
   scrubDragging.value = true
@@ -213,6 +273,7 @@ async function onScrub(pct: number) {
 }
 
 function setSpeed(v: PlaybackSpeed) {
+  if (!controlsReady.value) return
   playback.setSpeed(v)
 }
 
@@ -280,7 +341,7 @@ watch(
         <button type="button" class="link" @click="playback.closePanel()">收起</button>
       </div>
 
-      <div class="row">
+      <div class="row range-row">
         <el-date-picker
           v-model="rangeDraft"
           type="datetimerange"
@@ -292,6 +353,17 @@ watch(
           :clearable="false"
           @change="onRangeChange"
         />
+        <el-button
+          class="query-btn"
+          type="primary"
+          size="small"
+          :loading="querying"
+          :disabled="querying"
+          title="查询：按起止时间准备回放数据，完成后才能拖进度条和播放"
+          @click="queryPlayback"
+        >
+          查询
+        </el-button>
       </div>
 
       <div class="row scrub">
@@ -306,7 +378,7 @@ watch(
           min="0"
           max="1000"
           :value="Math.round((scrubDragging && scrubDragPct != null ? scrubDragPct : playback.progress) * 1000)"
-          :disabled="!playback.active"
+          :disabled="!controlsReady"
           @mousedown="onScrubPointerDown"
           @mousemove="onScrubPointerMove"
           @mouseleave="onScrubPointerLeave"
@@ -316,19 +388,19 @@ watch(
 
       <div class="row actions">
         <template v-if="!playback.active">
-          <el-button type="primary" size="small" :loading="playback.loading" @click="startPlayback">
+          <el-button type="primary" size="small" :loading="playback.loading || querying" disabled title="请先点起止时间右边的「查询」">
             进入回放
           </el-button>
         </template>
         <template v-else>
-          <el-button size="small" @click="togglePlay">{{ playback.playing ? '暂停' : '播放' }}</el-button>
-          <el-button size="small" :type="playback.speed === 1 ? 'primary' : 'default'" @click="setSpeed(1)">
+          <el-button size="small" :disabled="!controlsReady" @click="togglePlay">{{ playback.playing ? '暂停' : '播放' }}</el-button>
+          <el-button size="small" :disabled="!controlsReady" :type="playback.speed === 1 ? 'primary' : 'default'" @click="setSpeed(1)">
             1×
           </el-button>
-          <el-button size="small" :type="playback.speed === 2 ? 'primary' : 'default'" @click="setSpeed(2)">
+          <el-button size="small" :disabled="!controlsReady" :type="playback.speed === 2 ? 'primary' : 'default'" @click="setSpeed(2)">
             2×
           </el-button>
-          <el-button size="small" type="danger" plain @click="stopPlayback">退出回放</el-button>
+          <el-button size="small" type="danger" plain :disabled="!controlsReady" @click="stopPlayback">退出回放</el-button>
         </template>
       </div>
 
@@ -362,6 +434,14 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.range-row .query-btn {
+  flex: none;
 }
 .playback-panel-head {
   display: flex;
