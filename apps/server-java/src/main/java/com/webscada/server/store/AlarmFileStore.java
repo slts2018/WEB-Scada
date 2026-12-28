@@ -8,7 +8,9 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -60,6 +62,56 @@ public class AlarmFileStore {
       if (c.alarmId().equals(alarmId)) return c;
     }
     return null;
+  }
+
+  /** 当前仍存在的报警配置的 created_at（毫秒），供回放判断配置在某时刻是否还在。 */
+  public synchronized Map<String, Long> createdAtById() {
+    if (!mysql.isReady()) return Map.of();
+    Map<String, Long> out = new HashMap<>();
+    mysql
+        .jdbc()
+        .query(
+            "SELECT alarm_id, created_at FROM tag_alarms",
+            rs -> {
+              out.put(rs.getString("alarm_id"), rs.getLong("created_at"));
+            });
+    return out;
+  }
+
+  /**
+   * 回放时刻 at 及之前的配置删除记录：alarm_id → 该时刻前最后一次删除的 deleted_at。
+   * 用于把「配置已删之后」的历史事件从活动报警里去掉，同时保留删除前的回放。
+   */
+  public synchronized Map<String, Long> lastTombstoneAtOrBefore(long at) {
+    if (!mysql.isReady() || at <= 0) return Map.of();
+    Map<String, Long> out = new HashMap<>();
+    mysql
+        .jdbc()
+        .query(
+            """
+            SELECT alarm_id, MAX(deleted_at) AS deleted_at
+            FROM tag_alarm_tombstones
+            WHERE deleted_at <= ?
+            GROUP BY alarm_id
+            """,
+            rs -> {
+              out.put(rs.getString("alarm_id"), rs.getLong("deleted_at"));
+            },
+            at);
+    return out;
+  }
+
+  public synchronized void recordTombstone(String alarmId, long deletedAt) {
+    if (alarmId == null || alarmId.isBlank() || deletedAt <= 0 || !mysql.isReady()) return;
+    mysql
+        .jdbc()
+        .update(
+            """
+            INSERT IGNORE INTO tag_alarm_tombstones (alarm_id, deleted_at)
+            VALUES (?, ?)
+            """,
+            alarmId,
+            deletedAt);
   }
 
   public synchronized TagAlarmConfig upsert(TagAlarmConfig cfg) throws IOException {
@@ -133,7 +185,10 @@ public class AlarmFileStore {
       if (removed) JsonFiles.write(file, items);
       return removed;
     }
-    return mysql.jdbc().update("DELETE FROM tag_alarms WHERE alarm_id = ?", alarmId) > 0;
+    long now = System.currentTimeMillis();
+    int n = mysql.jdbc().update("DELETE FROM tag_alarms WHERE alarm_id = ?", alarmId);
+    if (n > 0) recordTombstone(alarmId, now);
+    return n > 0;
   }
 
   public synchronized int deleteByTag(String tagId) throws IOException {
@@ -145,7 +200,19 @@ public class AlarmFileStore {
       if (items.size() != before) JsonFiles.write(file, items);
       return before - items.size();
     }
-    return mysql.jdbc().update("DELETE FROM tag_alarms WHERE tag_id = ?", tagId);
+    List<String> ids =
+        mysql
+            .jdbc()
+            .query(
+                "SELECT alarm_id FROM tag_alarms WHERE tag_id = ?",
+                (rs, i) -> rs.getString("alarm_id"),
+                tagId);
+    long now = System.currentTimeMillis();
+    int n = mysql.jdbc().update("DELETE FROM tag_alarms WHERE tag_id = ?", tagId);
+    if (n > 0) {
+      for (String id : ids) recordTombstone(id, now);
+    }
+    return n;
   }
 
   private List<TagAlarmConfig> listFile() throws IOException {

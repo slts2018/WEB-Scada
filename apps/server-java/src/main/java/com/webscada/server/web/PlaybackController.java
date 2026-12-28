@@ -68,6 +68,7 @@ public class PlaybackController {
   /**
    * 按 event_at <= at 的 raise/clear/ack 重建当时活动表：
    * 正在报警，或已恢复但未确认，仍留在表上；恢复且已确认才消失。
+   * 配置在回放时刻之前已删除（tombstone）且当时尚未重建的，不再显示。
    */
   private List<ActiveAlarm> reconstructActive(long at) {
     List<AlarmEvent> rows = events.list(null, null, at, 5000);
@@ -132,12 +133,16 @@ public class PlaybackController {
       }
     }
 
+    Map<String, Long> createdAt = alarms.createdAtById();
+    Map<String, Long> lastTombstone = alarms.lastTombstoneAtOrBefore(at);
+
     List<ActiveAlarm> out = new ArrayList<>();
     for (Map.Entry<String, Track> e : tracks.entrySet()) {
       Track t = e.getValue();
       if (!t.seen) continue;
       // 已恢复且已确认 → 不出现
       if (!t.active && t.acked) continue;
+      if (!configAliveAt(e.getKey(), at, createdAt, lastTombstone)) continue;
       out.add(
           new ActiveAlarm(
               e.getKey(),
@@ -156,6 +161,33 @@ public class PlaybackController {
     }
     out.sort((a, b) -> Long.compare(b.raisedAt(), a.raisedAt()));
     return out;
+  }
+
+  /**
+   * 回放时刻配置是否仍存在。
+   * <ul>
+   *   <li>当前表里有该配置且 created_at &lt;= at，且创建删除时刻晚于 created_at（或没有删除）→ 在
+   *   <li>当前表没有，但 at 之前有 tombstone → 已删，不在
+   *   <li>当前表没有，也没有 tombstone → 无法区分，保持旧行为（仍显示事件重建结果）
+   * </ul>
+   */
+  private static boolean configAliveAt(
+      String alarmId,
+      long at,
+      Map<String, Long> createdAt,
+      Map<String, Long> lastTombstone) {
+    Long created = createdAt.get(alarmId);
+    Long deleted = lastTombstone.get(alarmId);
+    if (created != null && created <= at) {
+      // 当前行在回放时刻已创建；若之后又被删再重建，created 会大于上次删除
+      return deleted == null || created > deleted;
+    }
+    if (deleted != null) {
+      // 配置已在 at 之前删除，且当前行要么不存在要么是 at 之后才建的
+      return false;
+    }
+    // 无 tombstone、当前也不存在：历史删除未记账，不臆造隐藏
+    return true;
   }
 
   private static Object parseValue(String text) {
