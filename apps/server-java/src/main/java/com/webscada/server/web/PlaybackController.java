@@ -55,7 +55,8 @@ public class PlaybackController {
       }
     }
     Instant instant = Instant.ofEpochMilli(at);
-    List<TagValue> values = ids.isEmpty() ? List.of() : influx.queryLastBefore(ids, instant);
+    // 未指定 tagIds 时查全部有历史的变量，避免把几百个 id 放进 URL。
+    List<TagValue> values = influx.queryLastBefore(ids, instant);
     List<ActiveAlarm> active = reconstructActive(at);
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("at", at);

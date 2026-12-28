@@ -3,8 +3,11 @@ import { apiQueryTagHistory } from '@/shared/api/client'
 import { echartTagIds } from '@/shared/echart/content'
 import { clearCurveSamples, replaceCurveSamples } from '@/shared/runtime/trendSeries'
 import {
+  applyTrendHistoryPlayback,
+  setTrendHistoryPlaybackClock,
   resolveEchartEnterMaxPoints,
   resolveEchartEnterRange,
+  restoreTrendHistoryPlayback,
   trendPresetSpanMs,
 } from '@/shared/runtime/trendHistoryQuery'
 import { useTagStore } from '@/stores/tag'
@@ -41,6 +44,11 @@ function parseTimeMs(text: string | undefined): number | null {
 
 /** 回放时按「回放时刻」为右端，用与实时相同的进页窗口规则填曲线缓冲。 */
 export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<void> {
+  setTrendHistoryPlaybackClock(atMs)
+  for (const widget of pageWidgets(page)) {
+    if (widget.visible === false) continue
+    if (widget.type === 'trendHistory') applyTrendHistoryPlayback(widget.id, atMs)
+  }
   const widgets = liveLineWidgets(page)
   if (!widgets.length) return
   const tags = useTagStore()
@@ -92,7 +100,7 @@ export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<vo
       const res = await apiQueryTagHistory({
         tagIds: chunk,
         start: new Date(from).toISOString(),
-        stop: new Date(atMs).toISOString(),
+        stop: new Date(atMs + 1).toISOString(),
         maxPoints,
         agg: 'none',
       })
@@ -127,5 +135,7 @@ export async function syncPlaybackCharts(page: Page2D, atMs: number): Promise<vo
 }
 
 export function clearPlaybackCharts(): void {
-  // 退出回放后由实时采样自然重建
+  setTrendHistoryPlaybackClock(null)
+  restoreTrendHistoryPlayback()
+  // 实时曲线退出回放后由实时采样自然重建
 }

@@ -114,6 +114,7 @@ export const usePlaybackStore = defineStore('playback', () => {
   }
 
   async function seek(at: number, tagIds: string[]) {
+    void tagIds
     if (!active.value) return
     const clamped = Math.min(endMs.value, Math.max(startMs.value, Math.round(at)))
     currentMs.value = clamped
@@ -121,7 +122,9 @@ export const usePlaybackStore = defineStore('playback', () => {
     loading.value = true
     error.value = ''
     try {
-      const snap = await apiPlaybackSnapshot({ at: clamped, tagIds })
+      // 不把订阅变量塞进 URL：变量一多会超过请求头长度，快照直接 400。
+      // 不传 tagIds 时后端返回所有有历史点的变量，切页后也能取到同一时刻的值。
+      const snap = await apiPlaybackSnapshot({ at: clamped, tagIds: [] })
       if (my !== gen) return
       const map: Record<string, TagValue> = {}
       for (const row of snap.values ?? []) {

@@ -245,6 +245,12 @@ function feedEchartCurves(
   widget: Widget2D,
   getTag: (tagId: string) => TagValue | undefined,
 ): void {
+  try {
+    // 回放期间不要再灌进页历史，否则 1 秒曲线点数少于 8 时会把回放之后的实时点接到尾巴上，时间轴被拉到现在。
+    if (usePlaybackStore().active) return
+  } catch {
+    /* pinia not ready */
+  }
   const variant = String(widget.props.variant || '')
   if (!variant.startsWith('line') && !variant.startsWith('area')) return
   const items = echartItems(widget.props)

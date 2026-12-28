@@ -371,6 +371,7 @@ function ensureWidget(widgetId: string, preset = '-1h'): WidgetHistory {
       timeoutRetries: 0,
     }
     widgets.set(widgetId, w)
+    if (playbackTrendAt != null) playbackTrendCreated.add(widgetId)
   }
   return w
 }
@@ -586,6 +587,12 @@ export function requestTrendHistory(
   if (!w.tagIds.includes(tagId)) {
     w.tagIds.push(tagId)
     changed = true
+  }
+  if (playbackTrendAt != null) {
+    if (playbackTrendCreated.has(widgetId) && playbackTrendSpans.has(widgetId)) {
+      playbackTrendSpans.set(widgetId, Math.max(1000, trendPresetSpanMs(w.preset)))
+    }
+    applyTrendHistoryPlayback(widgetId, playbackTrendAt)
   }
   if (changed) {
     w.dirty = true
@@ -806,6 +813,75 @@ export function setTrendHistoryFollow(widgetId: string, follow: boolean): void {
   scheduleFlush()
 }
 
+export interface TrendHistoryPlaybackBackup {
+  preset: string
+  custom: TrendHistoryWindow | null
+  customRange: TrendHistoryWindow | null
+  autoFrozen: boolean
+  follow: boolean
+}
+
+const playbackTrendBackups = new Map<string, TrendHistoryPlaybackBackup>()
+const playbackTrendSpans = new Map<string, number>()
+const playbackTrendCreated = new Set<string>()
+let playbackTrendAt: number | null = null
+
+/** 回放时钟。翻页会丢掉历史趋势状态，之后重新声明曲线时仍按这个时刻取窗口。 */
+export function setTrendHistoryPlaybackClock(atMs: number | null): void {
+  playbackTrendAt = atMs != null && Number.isFinite(atMs) ? Math.round(atMs) : null
+  if (playbackTrendAt == null) playbackTrendCreated.clear()
+}
+
+/** 回放：历史趋势时间轴右端跟到回放时刻，跨度保持进入回放前的窗口长度。 */
+export function applyTrendHistoryPlayback(widgetId: string, atMs: number): void {
+  if (!Number.isFinite(atMs)) return
+  const w = ensureWidget(widgetId)
+  if (!playbackTrendBackups.has(widgetId)) {
+    playbackTrendBackups.set(widgetId, {
+      preset: w.preset,
+      custom: w.custom ? { ...w.custom } : null,
+      customRange: w.customRange ? { ...w.customRange } : null,
+      autoFrozen: w.autoFrozen,
+      follow: w.follow,
+    })
+    const win = effectiveTrendWindow(w)
+    playbackTrendSpans.set(widgetId, Math.max(1000, win.to - win.from))
+  }
+  const span = playbackTrendSpans.get(widgetId) ?? 60 * 60 * 1000
+  const to = Math.round(atMs)
+  const from = to - span
+  if (w.custom && w.custom.from === from && w.custom.to === to && !w.follow) return
+  w.follow = false
+  w.custom = { from, to }
+  w.customRange = { from, to }
+  w.autoFrozen = false
+  bumpViewEpoch(widgetId)
+  w.dirty = true
+  emitLoaded()
+  scheduleFlush()
+}
+
+/** 退出回放：恢复进入回放前的历史趋势窗口。 */
+export function restoreTrendHistoryPlayback(): void {
+  for (const [widgetId, backup] of playbackTrendBackups) {
+    const w = widgets.get(widgetId)
+    if (!w) continue
+    w.preset = backup.preset
+    w.custom = backup.custom ? { ...backup.custom } : null
+    w.customRange = backup.customRange ? { ...backup.customRange } : null
+    w.autoFrozen = backup.autoFrozen
+    w.follow = backup.follow
+    bumpViewEpoch(widgetId)
+    w.dirty = true
+  }
+  playbackTrendBackups.clear()
+  playbackTrendSpans.clear()
+  playbackTrendCreated.clear()
+  playbackTrendAt = null
+  scheduleFlush()
+  emitLoaded()
+}
+
 export function trendHistoryFollowOf(widgetId: string): boolean {
   return widgets.get(widgetId)?.follow ?? false
 }
@@ -877,6 +953,11 @@ export function invalidateTrendHistoryForEnter(widgetIds: Iterable<string>): voi
   for (const id of ids) {
     const w = widgets.get(id)
     if (!w) continue
+    if (playbackTrendAt != null) {
+      applyTrendHistoryPlayback(id, playbackTrendAt)
+      any = true
+      continue
+    }
     if (w.loading && w.inFlightKey) continue
     w.custom = null
     w.customRange = null

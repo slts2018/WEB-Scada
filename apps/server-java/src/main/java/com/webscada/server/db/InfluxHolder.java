@@ -544,18 +544,29 @@ public class InfluxHolder {
     if (!ready || queryApi == null) {
       throw new IllegalStateException(lastError != null ? lastError : "InfluxDB is not ready");
     }
-    if (tagIds == null || tagIds.isEmpty() || at == null) return List.of();
+    if (at == null) return List.of();
+    if (tagIds == null) tagIds = List.of();
     Instant from = at.minus(Duration.ofDays(30));
     if (!from.isBefore(at)) from = at.minusSeconds(1);
+    // Flux range 的 stop 不含端点。回放要包含「回放时刻」这一点，所以 stop 往后挪 1ms。
+    Instant stop = at.plusMillis(1);
 
     Map<String, com.webscada.server.model.TagValue> best = new LinkedHashMap<>();
     final int chunk = 40;
-    for (int offset = 0; offset < tagIds.size(); offset += chunk) {
-      List<String> part = tagIds.subList(offset, Math.min(offset + chunk, tagIds.size()));
-      StringBuilder tagFilter = new StringBuilder();
-      for (int i = 0; i < part.size(); i++) {
-        if (i > 0) tagFilter.append(" or ");
-        tagFilter.append("r.tagId == \"").append(part.get(i).replace("\"", "\\\"")).append("\"");
+    final boolean allTags = tagIds.isEmpty();
+    final int passes = allTags ? 1 : tagIds.size();
+    for (int offset = 0; offset < passes; offset += chunk) {
+      String tagFilter;
+      if (allTags) {
+        tagFilter = "exists r.tagId";
+      } else {
+        List<String> part = tagIds.subList(offset, Math.min(offset + chunk, tagIds.size()));
+        StringBuilder built = new StringBuilder();
+        for (int i = 0; i < part.size(); i++) {
+          if (i > 0) built.append(" or ");
+          built.append("r.tagId == \"").append(part.get(i).replace("\"", "\\\"")).append("\"");
+        }
+        tagFilter = built.toString();
       }
       String flux =
           """
@@ -570,7 +581,7 @@ public class InfluxHolder {
               .formatted(
                   props.getInflux().getBucket(),
                   from.toString(),
-                  at.toString(),
+                  stop.toString(),
                   props.getInflux().getMeasurement(),
                   tagFilter);
       for (FluxTable table : queryApi.query(flux)) {
