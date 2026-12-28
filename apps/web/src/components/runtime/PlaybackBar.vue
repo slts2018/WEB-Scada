@@ -46,6 +46,62 @@ const controlsReady = computed(
 /** 面板拖动：相对默认位置的偏移。每次打开面板都重新放到画面中央，不记住上次拖动位置 */
 const panelOffset = ref({ x: 0, y: 0 })
 const rootEl = ref<HTMLElement | null>(null)
+/** 点「收起」后面板隐藏，显示悬浮球；点悬浮球再打开面板。退出回放后悬浮球消失 */
+const collapsedToBall = ref(false)
+const ballPos = ref<{ x: number; y: number } | null>(null)
+let ballDrag: { startX: number; startY: number; originX: number; originY: number; moved: boolean } | null = null
+
+function collapsePanel(): void {
+  playback.closePanel()
+  collapsedToBall.value = true
+}
+
+const ballStyle = computed(() => {
+  if (!ballPos.value) return { right: '24px', bottom: '24px' }
+  return { left: ballPos.value.x + 'px', top: ballPos.value.y + 'px', right: 'auto', bottom: 'auto' }
+})
+
+function onBallMove(ev: MouseEvent): void {
+  if (!ballDrag) return
+  const dx = ev.clientX - ballDrag.startX
+  const dy = ev.clientY - ballDrag.startY
+  if (Math.abs(dx) > 3 || Math.abs(dy) > 3) ballDrag.moved = true
+  const root = rootEl.value?.getBoundingClientRect()
+  const maxX = Math.max(0, (root?.width ?? window.innerWidth) - 56)
+  const maxY = Math.max(0, (root?.height ?? window.innerHeight) - 56)
+  ballPos.value = {
+    x: Math.min(maxX, Math.max(0, ballDrag.originX + dx)),
+    y: Math.min(maxY, Math.max(0, ballDrag.originY + dy)),
+  }
+}
+
+function onBallUp(): void {
+  const moved = ballDrag?.moved === true
+  ballDrag = null
+  window.removeEventListener('mousemove', onBallMove)
+  window.removeEventListener('mouseup', onBallUp)
+  if (!moved) {
+    collapsedToBall.value = false
+    playback.openPanel()
+  }
+}
+
+function onBallDown(ev: MouseEvent): void {
+  if (ev.button !== 0) return
+  const el = ev.currentTarget as HTMLElement
+  const root = rootEl.value?.getBoundingClientRect()
+  const r = el.getBoundingClientRect()
+  ballDrag = {
+    startX: ev.clientX,
+    startY: ev.clientY,
+    originX: r.left - (root?.left ?? 0),
+    originY: r.top - (root?.top ?? 0),
+    moved: false,
+  }
+  window.addEventListener('mousemove', onBallMove)
+  window.addEventListener('mouseup', onBallUp)
+  ev.preventDefault()
+}
 const panelEl = ref<HTMLElement | null>(null)
 
 async function centerPanel(): Promise<void> {
@@ -98,7 +154,10 @@ const scrubTipStyle = computed(() => {
 /** 画面上的「回放」控件点击：展开面板；面板已展开时收起 */
 function onPlaybackWidgetToggle() {
   if (playback.panelOpen) playback.closePanel()
-  else playback.openPanel()
+  else {
+    collapsedToBall.value = false
+    playback.openPanel()
+  }
 }
 
 function onDragMove(ev: MouseEvent) {
@@ -148,7 +207,17 @@ onUnmounted(() => {
 watch(
   () => playback.panelOpen,
   (open) => {
-    if (open) void centerPanel()
+    if (open) {
+      collapsedToBall.value = false
+      void centerPanel()
+    }
+  },
+)
+
+watch(
+  () => playback.active,
+  (active, was) => {
+    if (was && !active) collapsedToBall.value = false
   },
 )
 
@@ -265,6 +334,7 @@ async function stopPlayback() {
   await playback.exit()
   clearPlaybackCharts()
   queriedRange.value = null
+  collapsedToBall.value = false
 }
 
 function togglePlay() {
@@ -359,7 +429,7 @@ watch(
     >
       <div class="playback-panel-head" @mousedown="onDragStart">
         <strong>历史回放</strong>
-        <button type="button" class="link" @click="playback.closePanel()">收起</button>
+        <button type="button" class="link" @click="collapsePanel()">收起</button>
       </div>
 
       <div class="row range-row">
@@ -427,6 +497,13 @@ watch(
 
       <div v-if="playback.error" class="err">{{ playback.error }}</div>
     </div>
+    <div
+      v-if="collapsedToBall && playback.active && !playback.panelOpen"
+      class="playback-ball"
+      :style="ballStyle"
+      title="打开历史回放"
+      @mousedown="onBallDown"
+    >回放</div>
   </div>
 </template>
 
@@ -462,6 +539,24 @@ watch(
 }
 .range-row .query-btn {
   flex: none;
+}
+.playback-ball {
+  pointer-events: auto;
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(37, 99, 235, 0.92);
+  border: 1px solid rgba(147, 197, 253, 0.8);
+  color: #eff6ff;
+  font-size: 13px;
+  cursor: grab;
+  user-select: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  z-index: 99981;
 }
 .playback-panel-head {
   display: flex;
