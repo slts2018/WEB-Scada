@@ -9,12 +9,17 @@ import com.influxdb.client.write.Point;
 import com.influxdb.query.FluxRecord;
 import com.influxdb.query.FluxTable;
 import com.webscada.server.config.ScadaProperties;
+import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -29,6 +34,24 @@ public class InfluxHolder {
   private volatile QueryApi queryApi;
   private volatile boolean ready;
   private volatile String lastError;
+
+  /** Runtime history queue: setTagValue path must not wait on Influx HTTP. */
+  private static final int MAX_PENDING = 100_000;
+  private static final int MAX_BATCH = 2_000;
+  private static final long FLUSH_INTERVAL_MS = 50L;
+  private static final long DROP_WARN_INTERVAL_MS = 5_000L;
+
+  private final ConcurrentLinkedQueue<Map<String, Object>> pending = new ConcurrentLinkedQueue<>();
+  private final AtomicInteger pendingCount = new AtomicInteger();
+  private final AtomicLong enqueuedTotal = new AtomicLong();
+  private final AtomicLong writtenTotal = new AtomicLong();
+  private final AtomicLong droppedTotal = new AtomicLong();
+  private final AtomicLong flushErrors = new AtomicLong();
+  private final AtomicLong lastDropWarnAt = new AtomicLong();
+
+  private final Object flushLock = new Object();
+  private volatile Thread flushThread;
+  private volatile boolean flushRunning;
 
   public InfluxHolder(ScadaProperties props) {
     this.props = props;
@@ -58,6 +81,7 @@ public class InfluxHolder {
       queryApi.query(flux);
       ready = true;
       lastError = null;
+      startFlusher();
       log.info("Influx ready url={} org={} bucket={}", inf.getUrl(), inf.getOrg(), inf.getBucket());
       return true;
     } catch (Exception e) {
@@ -72,8 +96,10 @@ public class InfluxHolder {
     }
   }
 
+  @PreDestroy
   public synchronized void close() {
     ready = false;
+    stopFlusherAndDrain();
     closeQuietly();
   }
 
@@ -106,6 +132,12 @@ public class InfluxHolder {
     s.put("org", props.getInflux().getOrg());
     s.put("bucket", props.getInflux().getBucket());
     s.put("configured", props.getInflux().getToken() != null && !props.getInflux().getToken().isBlank());
+    s.put("historyQueue", pendingCount.get());
+    s.put("historyQueueMax", MAX_PENDING);
+    s.put("historyEnqueued", enqueuedTotal.get());
+    s.put("historyWritten", writtenTotal.get());
+    s.put("historyDropped", droppedTotal.get());
+    s.put("historyFlushErrors", flushErrors.get());
     return s;
   }
 
@@ -144,8 +176,49 @@ public class InfluxHolder {
     if (!ready || writeApi == null) {
       throw new IllegalStateException(lastError != null ? lastError : "InfluxDB is not ready");
     }
+    return writePointsNow(samples, writeApi);
+  }
+
+  /**
+   * Best-effort async write for runtime; never throws to caller of setTagValue path.
+   * Enqueues the sample and returns immediately; a background flusher batches Influx writes
+   * so acquisition threads are not blocked on HTTP. Each sample keeps its own timestamp.
+   */
+  public void writeSampleQuiet(String tagId, Object value, String quality, long timestamp) {
+    writeSampleQuiet(tagId, null, value, quality, timestamp);
+  }
+
+  public void writeSampleQuiet(
+      String tagId, String name, Object value, String quality, long timestamp) {
+    if (!ready) return;
+    if (tagId == null || tagId.isBlank()) return;
+    if (pendingCount.get() >= MAX_PENDING) {
+      droppedTotal.incrementAndGet();
+      maybeWarnDrop(tagId);
+      return;
+    }
+    Map<String, Object> s = new LinkedHashMap<>();
+    s.put("tagId", tagId);
+    if (name != null && !name.isBlank()) s.put("name", name);
+    s.put("value", value);
+    s.put("quality", quality == null ? "Uncertain" : quality);
+    s.put("timestamp", timestamp);
+    pending.offer(s);
+    int n = pendingCount.incrementAndGet();
+    enqueuedTotal.incrementAndGet();
+    if (n >= MAX_BATCH) {
+      Thread t = flushThread;
+      if (t != null) LockSupport.unpark(t);
+    }
+  }
+
+  private int writePointsNow(List<Map<String, Object>> samples, WriteApiBlocking api) {
+    if (samples == null || samples.isEmpty()) return 0;
+    if (api == null) {
+      throw new IllegalStateException(lastError != null ? lastError : "InfluxDB is not ready");
+    }
     String measurement = props.getInflux().getMeasurement();
-    List<Point> points = new ArrayList<>();
+    List<Point> points = new ArrayList<>(samples.size());
     for (Map<String, Object> s : samples) {
       String tagId = String.valueOf(s.get("tagId"));
       String quality = s.get("quality") == null ? "Uncertain" : String.valueOf(s.get("quality"));
@@ -171,29 +244,112 @@ public class InfluxHolder {
       }
       points.add(point);
     }
-    writeApi.writePoints(points);
+    api.writePoints(points);
     return samples.size();
   }
 
-  /** Best-effort async write for runtime; never throws to caller of setTagValue path. */
-  public void writeSampleQuiet(String tagId, Object value, String quality, long timestamp) {
-    writeSampleQuiet(tagId, null, value, quality, timestamp);
+  private void startFlusher() {
+    synchronized (flushLock) {
+      if (flushRunning) return;
+      flushRunning = true;
+      Thread t =
+          new Thread(this::flushLoop, "influx-history-flush");
+      t.setDaemon(true);
+      flushThread = t;
+      t.start();
+    }
   }
 
-  public void writeSampleQuiet(
-      String tagId, String name, Object value, String quality, long timestamp) {
-    if (!ready) return;
-    try {
-      Map<String, Object> s = new LinkedHashMap<>();
-      s.put("tagId", tagId);
-      if (name != null && !name.isBlank()) s.put("name", name);
-      s.put("value", value);
-      s.put("quality", quality);
-      s.put("timestamp", timestamp);
-      writeSamples(List.of(s));
-    } catch (Exception e) {
-      log.warn("influx write failed tagId={}: {}", tagId, e.toString());
+  private void stopFlusherAndDrain() {
+    Thread t;
+    synchronized (flushLock) {
+      flushRunning = false;
+      t = flushThread;
+      flushThread = null;
     }
+    if (t != null) {
+      LockSupport.unpark(t);
+      try {
+        t.join(5_000L);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    }
+    // Final drain while writeApi may still be open (closeQuietly runs after this).
+    for (int i = 0; i < 64; i++) {
+      int left = pendingCount.get();
+      if (left <= 0) break;
+      flushOnce(true);
+    }
+    if (pendingCount.get() > 0) {
+      int dropped = 0;
+      while (pending.poll() != null) {
+        pendingCount.decrementAndGet();
+        dropped++;
+      }
+      if (dropped > 0) {
+        droppedTotal.addAndGet(dropped);
+        log.warn("influx history queue dropped {} samples on close", dropped);
+      }
+    }
+  }
+
+  private void flushLoop() {
+    while (true) {
+      boolean running = flushRunning;
+      try {
+        flushOnce(false);
+      } catch (Exception e) {
+        flushErrors.incrementAndGet();
+        log.warn("influx history flush failed: {}", e.toString());
+      }
+      if (!running && pendingCount.get() <= 0) break;
+      if (running) {
+        LockSupport.parkNanos(FLUSH_INTERVAL_MS * 1_000_000L);
+      }
+    }
+  }
+
+  private void flushOnce(boolean shuttingDown) {
+    WriteApiBlocking api = writeApi;
+    if (api == null) return;
+    while (true) {
+      List<Map<String, Object>> batch = new ArrayList<>(Math.min(MAX_BATCH, Math.max(1, pendingCount.get())));
+      for (int i = 0; i < MAX_BATCH; i++) {
+        Map<String, Object> s = pending.poll();
+        if (s == null) break;
+        pendingCount.decrementAndGet();
+        batch.add(s);
+      }
+      if (batch.isEmpty()) return;
+      try {
+        writePointsNow(batch, api);
+        writtenTotal.addAndGet(batch.size());
+      } catch (Exception e) {
+        flushErrors.incrementAndGet();
+        log.warn("influx batch write failed size={}: {}", batch.size(), e.toString());
+        // Do not re-queue: realtime values already updated; avoid unbounded memory on outage.
+        if (!shuttingDown) {
+          // brief pause before next batch attempt
+          LockSupport.parkNanos(100_000_000L);
+        }
+        return;
+      }
+      // Keep draining when backlog is large so queue can catch up.
+      if (pendingCount.get() < MAX_BATCH / 2) return;
+    }
+  }
+
+  private void maybeWarnDrop(String tagId) {
+    long now = System.currentTimeMillis();
+    long prev = lastDropWarnAt.get();
+    if (now - prev < DROP_WARN_INTERVAL_MS) return;
+    if (!lastDropWarnAt.compareAndSet(prev, now)) return;
+    log.warn(
+        "influx history queue full (max={}), dropping samples; latest tagId={} droppedTotal={}",
+        MAX_PENDING,
+        tagId,
+        droppedTotal.get());
   }
 
   /** Influx tag 值不能含换行；过长截断，避免写入失败。 */
