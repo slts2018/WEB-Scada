@@ -39,7 +39,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; storage-data-dir.txt 是本机「数据库配置」写下的数据目录指针，不能装到别的电脑或目录
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "storage-data-dir.txt"
 
 [Icons]
 ; launch.vbs shows a splash and starts the server with no console.

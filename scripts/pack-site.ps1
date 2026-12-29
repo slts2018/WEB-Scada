@@ -110,6 +110,12 @@ Copy-Item (Join-Path $Tpl 'start-site.bat') (Join-Path $OutDir 'start-site.bat')
 Copy-Item (Join-Path $Tpl 'README-SITE.txt') (Join-Path $OutDir 'README.txt') -Force
 Copy-Item (Join-Path $Tpl 'README-SITE.txt') (Join-Path $OutDir 'README-SITE.txt') -Force
 
+# -SkipPack 复用旧的基础包时，也不要把本机数据库路径指针 storage-data-dir.txt 带进站点包
+foreach ($db in @('mysql', 'influxdb')) {
+  $ptr = Join-Path $OutDir (Join-Path $db 'storage-data-dir.txt')
+  if (Test-Path -LiteralPath $ptr) { Remove-Item -LiteralPath $ptr -Force }
+}
+
 $ZipPath = Join-Path $ReleaseRoot "$SiteName.zip"
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 Write-Host "==> zip $ZipPath"
