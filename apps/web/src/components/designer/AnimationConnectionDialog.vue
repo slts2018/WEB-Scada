@@ -16,6 +16,7 @@ import {
   OBJECT3D_LINK_TREE,
   animationLinkTypeLabel,
   listNavigationPages,
+  normalizeTagDataType,
 } from '@web-scada/core'
 import { useProjectStore } from '@/stores/project'
 import { useTagStore } from '@/stores/tag'
@@ -254,6 +255,43 @@ function updateRangeField(
   updateActiveLink({ [key]: Number(value) || 0 })
 }
 
+/**
+ * 按变量类型决定值的输入方式：bool 用 true/false 下拉，数值类型用数字输入，string/char 用文本输入。
+ * 变量不存在时沿用原来的文本输入。
+ */
+type ValueInputKind = 'bool' | 'number' | 'text'
+
+function valueInputKind(tagId: string | undefined): ValueInputKind {
+  const meta = tagId ? tags.metas.find((m) => m.tagId === tagId) : undefined
+  if (!meta) return 'text'
+  const dt = normalizeTagDataType(meta.dataType)
+  if (dt === 'bool') return 'bool'
+  if (dt === 'string' || dt === 'char') return 'text'
+  return 'number'
+}
+
+/** 布尔下拉的显示值：布尔原样；旧数据里的字符串 "true"/"false" 只用于显示，不改写 */
+function boolSelectValue(v: unknown): boolean | undefined {
+  if (typeof v === 'boolean') return v
+  if (typeof v === 'string') {
+    const t = v.trim().toLowerCase()
+    if (t === 'true') return true
+    if (t === 'false') return false
+  }
+  return undefined
+}
+
+/** 数字输入的显示值：数字原样；可转成数字的旧文本只用于显示 */
+function numberInputValue(v: unknown): number | undefined {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v)
+    return Number.isFinite(n) ? n : undefined
+  }
+  if (typeof v === 'boolean') return v ? 1 : 0
+  return undefined
+}
+
 /** 颜色分段条件：比较符 + 单个值（落到 equals / min / max） */
 type ColorCompareOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte'
 
@@ -374,6 +412,46 @@ function setColorRangeValue(index: number, raw: string) {
   )
 }
 
+const colorValueKind = computed(() => valueInputKind(activeLink.value?.tagId))
+
+function colorRangeRawValue(range: AnimationColorRange): unknown {
+  if (range.equals !== undefined) return range.equals
+  const op = colorRangeOp(range)
+  if ((op === 'gt' || op === 'gte') && range.min !== undefined) return range.min
+  if ((op === 'lt' || op === 'lte') && range.max !== undefined) return range.max
+  return undefined
+}
+
+function setColorRangeBool(index: number, v: boolean | string | number) {
+  const link = ensureLink()
+  if (!link || (link.type !== 'colorFill' && link.type !== 'colorStroke' && link.type !== 'colorFill2'))
+    return
+  const cur = link.ranges[index]
+  if (!cur) return
+  replaceColorRange(
+    index,
+    colorRangeFromOp(colorRangeOp(cur), v === true || v === 'true', {
+      color: cur.color,
+      blink: cur.blink,
+    }),
+  )
+}
+
+function setColorRangeNumber(index: number, v: number | undefined) {
+  const link = ensureLink()
+  if (!link || (link.type !== 'colorFill' && link.type !== 'colorStroke' && link.type !== 'colorFill2'))
+    return
+  const cur = link.ranges[index]
+  if (!cur) return
+  replaceColorRange(
+    index,
+    colorRangeFromOp(colorRangeOp(cur), typeof v === 'number' && Number.isFinite(v) ? v : undefined, {
+      color: cur.color,
+      blink: cur.blink,
+    }),
+  )
+}
+
 function addColorRange() {
   const link = ensureLink()
   if (!link || (link.type !== 'colorFill' && link.type !== 'colorStroke' && link.type !== 'colorFill2'))
@@ -468,6 +546,22 @@ function updateEventTrigger(index: number, trigger: EventTrigger) {
   if (!target.value) return
   const events = target.value.events.map((evt, i) => (i === index ? { ...evt, trigger } : evt))
   patchEvents(events)
+}
+
+function setWriteValueText(eventIndex: number, actionIndex: number, v: string) {
+  updateEventAction(eventIndex, actionIndex, {
+    value:
+      v === 'true' ? true : v === 'false' ? false : Number.isNaN(Number(v)) ? v : Number(v),
+  })
+}
+
+function setWriteValueBool(eventIndex: number, actionIndex: number, v: boolean | string | number) {
+  updateEventAction(eventIndex, actionIndex, { value: v === true || v === 'true' })
+}
+
+function setWriteValueNumber(eventIndex: number, actionIndex: number, v: number | undefined) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return
+  updateEventAction(eventIndex, actionIndex, { value: v })
 }
 
 function updateEventAction(eventIndex: number, actionIndex: number, next: Partial<EventAction>) {
@@ -663,23 +757,32 @@ function outLabel(type: AnimationLinkType): string {
                     :value="item.meta.tagId"
                   />
                 </el-select>
+                <el-select
+                  v-if="valueInputKind(action.tagId) === 'bool'"
+                  size="small"
+                  class="write-value-bool"
+                  popper-class="anim-connection-select-dropdown"
+                  :model-value="boolSelectValue(action.value)"
+                  placeholder="选择"
+                  @update:model-value="(v: boolean) => setWriteValueBool(i, j, v)"
+                >
+                  <el-option label="true" :value="true" />
+                  <el-option label="false" :value="false" />
+                </el-select>
+                <el-input-number
+                  v-else-if="valueInputKind(action.tagId) === 'number'"
+                  size="small"
+                  class="write-value-number"
+                  controls-position="right"
+                  :model-value="numberInputValue(action.value)"
+                  @update:model-value="(v: number | undefined) => setWriteValueNumber(i, j, v)"
+                />
                 <el-input
+                  v-else
                   size="small"
                   :model-value="String(action.value)"
                   style="width: 72px"
-                  @update:model-value="
-                    (v: string) =>
-                      updateEventAction(i, j, {
-                        value:
-                          v === 'true'
-                            ? true
-                            : v === 'false'
-                              ? false
-                              : Number.isNaN(Number(v))
-                                ? v
-                                : Number(v),
-                      })
-                  "
+                  @update:model-value="(v: string) => setWriteValueText(i, j, v)"
                 />
                 <el-checkbox
                   :model-value="Boolean(action.confirm)"
@@ -916,7 +1019,29 @@ function outLabel(type: AnimationLinkType): string {
                     :value="opt.value"
                   />
                 </el-select>
+                <el-select
+                  v-if="colorValueKind === 'bool'"
+                  size="small"
+                  class="value-input"
+                  popper-class="anim-connection-select-dropdown"
+                  :model-value="boolSelectValue(colorRangeRawValue(r))"
+                  placeholder="值"
+                  @update:model-value="(v: boolean) => setColorRangeBool(i, v)"
+                >
+                  <el-option label="true" :value="true" />
+                  <el-option label="false" :value="false" />
+                </el-select>
+                <el-input-number
+                  v-else-if="colorValueKind === 'number'"
+                  size="small"
+                  class="value-input"
+                  controls-position="right"
+                  :model-value="numberInputValue(colorRangeRawValue(r))"
+                  placeholder="值"
+                  @update:model-value="(v: number | undefined) => setColorRangeNumber(i, v)"
+                />
                 <el-input
+                  v-else
                   size="small"
                   class="value-input"
                   :model-value="colorRangeValueText(r)"
@@ -1177,6 +1302,16 @@ function outLabel(type: AnimationLinkType): string {
 .value-input {
   width: 96px;
   flex: 0 0 96px;
+}
+
+.write-value-bool {
+  width: 84px;
+  flex: 0 0 84px;
+}
+
+.write-value-number {
+  width: 110px;
+  flex: 0 0 110px;
 }
 
 .empty {
