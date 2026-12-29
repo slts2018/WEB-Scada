@@ -419,8 +419,9 @@ function historyQueryMaxPoints(w: WidgetHistory): number {
   const floor = Math.max(10, Math.min(HISTORY_RAW_MAX_POINTS, w.maxPoints || HISTORY_AUTO_MAX_POINTS))
   const win = effectiveTrendWindow(w)
   const span = Math.max(0, win.to - win.from)
-  // 不读 tag store（本文件被 tag.ts 引用，避免循环依赖）。按 50ms 估够点。
-  const period = 50
+  // 不读 tag store（本文件被 tag.ts 引用，避免循环依赖）。按扫描周期下限 25ms 估够点，
+  // 否则 25ms 变量在 30 秒原始点窗口只取到末尾约一半（按 50ms 估只有 616 点）。
+  const period = 25
   const need = Math.ceil(span / Math.max(1, period)) + 16
   return Math.max(floor, Math.min(HISTORY_RAW_MAX_POINTS, need))
 }
