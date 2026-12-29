@@ -1126,6 +1126,9 @@ function placeCtxMenu(anchorX: number, anchorY: number) {
   }
 }
 
+/** 当前选中的组件里有组合时，右键菜单才显示「解组」 */
+const ctxHasGroup = computed(() => project.selectedWidgets.some((w) => w.type === 'group'))
+
 function hideCtx() {
   ctxMenu.value.visible = false
 }
@@ -1494,6 +1497,7 @@ defineExpose({ fitView, zoomBy, zoomExact, toggleHand, handMode })
       @mousedown.stop
     >
       <button
+        v-if="project.selectedWidgetIds.length <= 1"
         type="button"
         class="accent"
         :disabled="!project.selectedWidgetIds.length"
@@ -1519,8 +1523,8 @@ defineExpose({ fitView, zoomBy, zoomExact, toggleHand, handMode })
       <button type="button" @click="ctxAction('forward')">上移一层</button>
       <button type="button" @click="ctxAction('backward')">下移一层</button>
       <button type="button" @click="ctxAction('back')">置底</button>
-      <button type="button" @click="ctxAction('group')">组合</button>
-      <button type="button" @click="ctxAction('ungroup')">解组</button>
+      <button v-if="project.selectedWidgetIds.length !== 1" type="button" @click="ctxAction('group')">组合</button>
+      <button v-if="ctxHasGroup" type="button" @click="ctxAction('ungroup')">解组</button>
       <button
         type="button"
         :disabled="!project.selectedWidgetIds.length"
