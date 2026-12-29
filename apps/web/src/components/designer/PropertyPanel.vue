@@ -40,6 +40,7 @@ import {
 import { formatTagOptionLabel } from '@/shared/runtime/tagLabel'
 import { ElMessage } from 'element-plus'
 import WidgetBindingPanel from '@/components/designer/WidgetBindingPanel.vue'
+import BatchTextVariableDialog from '@/components/designer/BatchTextVariableDialog.vue'
 
 const project = useProjectStore()
 const tags = useTagStore()
@@ -48,6 +49,8 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const propCollapse = ref<string[]>(['basic', 'transform', 'look', 'content', 'anim'])
 /** 「4·内容」用弹出框编辑（侧栏太窄，曲线/列表等表单在弹窗里配） */
 const contentDialogOpen = ref(false)
+/** 多选后「批量修改文本和变量」对话框 */
+const batchTextVarOpen = ref(false)
 
 const widget = computed(() => project.selectedWidget)
 const multiCount = computed(() => project.selectedWidgetIds.length)
@@ -563,6 +566,10 @@ async function replaceImage(e: Event) {
         <el-button size="small" @click="project.groupSelected()">组合</el-button>
         <el-button size="small" type="danger" plain @click="remove">删除选中</el-button>
       </div>
+      <div class="batch-row">
+        <el-button size="small" @click="batchTextVarOpen = true">批量修改文本和变量</el-button>
+      </div>
+      <BatchTextVariableDialog v-model="batchTextVarOpen" />
     </div>
     <div v-else-if="widget" class="single">
       <el-collapse v-model="propCollapse" class="prop-collapse">
