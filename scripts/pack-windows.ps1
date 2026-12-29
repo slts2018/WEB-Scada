@@ -100,7 +100,7 @@ Write-Host '==> build Spring Boot server.jar'
     if (Test-Path $mysqlDest) { Remove-Item $mysqlDest -Recurse -Force }
     Write-Host "==> copy MariaDB -> $mysqlDest (without live datadir lock)"
     New-Item -ItemType Directory -Path $mysqlDest -Force | Out-Null
-    Get-ChildItem $stage -Force | Where-Object { $_.Name -ne 'data' -and $_.Name -ne 'storage-data-dir.txt' } |
+    Get-ChildItem $stage -Force | Where-Object { $_.Name -ne 'data' -and $_.Name -ne 'storage-data-dir.txt' -and $_.Name -notlike 'data.before-restore-*' } |
       ForEach-Object { Copy-Item $_.FullName -Destination $mysqlDest -Recurse -Force }
   } else {
     Write-Host '==> skip portable MariaDB (set SCADA_BUNDLE_MYSQL=1 to embed)'
@@ -115,7 +115,7 @@ Write-Host '==> build Spring Boot server.jar'
     if (Test-Path $infDest) { Remove-Item $infDest -Recurse -Force }
     Write-Host "==> copy InfluxDB -> $infDest (without live datadir)"
     New-Item -ItemType Directory -Path $infDest -Force | Out-Null
-    Get-ChildItem $stageInf -Force | Where-Object { $_.Name -ne 'data' -and $_.Name -ne 'storage-data-dir.txt' } |
+    Get-ChildItem $stageInf -Force | Where-Object { $_.Name -ne 'data' -and $_.Name -ne 'storage-data-dir.txt' -and $_.Name -notlike 'data.before-restore-*' } |
       ForEach-Object { Copy-Item $_.FullName -Destination $infDest -Recurse -Force }
   } else {
     Write-Host '==> skip portable InfluxDB (set SCADA_BUNDLE_INFLUX=1 to embed)'

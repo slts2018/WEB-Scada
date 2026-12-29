@@ -40,7 +40,7 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 ; storage-data-dir.txt 是本机「数据库配置」写下的数据目录指针，不能装到别的电脑或目录
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "storage-data-dir.txt"
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "storage-data-dir.txt,data.before-restore-*,data.before-restore-*\*"
 
 [Icons]
 ; launch.vbs shows a splash and starts the server with no console.

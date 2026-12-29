@@ -20,6 +20,13 @@ $sourceRel = 'release\WebScada-0.1.0-win-x64-java'
 $setupSuffix = ''
 $sourceAbs = Join-Path $Root $sourceRel
 if (-not (Test-Path $sourceAbs)) { throw "pack output missing: $sourceAbs" }
+# 旧发布目录里可能还留着数据库备份 data.before-restore-*，编译安装包前从发布目录去掉（不动 %LOCALAPPDATA% 原备份）
+foreach ($db in @('mysql', 'influxdb')) {
+  $dbDir = Join-Path $sourceAbs $db
+  if (Test-Path -LiteralPath $dbDir) {
+    Get-ChildItem -LiteralPath $dbDir -Directory -Force -Filter 'data.before-restore-*' | Remove-Item -Recurse -Force
+  }
+}
 
 $iscc = Join-Path $Root 'release\tools\InnoSetup\ISCC.exe'
 if (-not (Test-Path $iscc)) {

@@ -115,6 +115,13 @@ foreach ($db in @('mysql', 'influxdb')) {
   $ptr = Join-Path $OutDir (Join-Path $db 'storage-data-dir.txt')
   if (Test-Path -LiteralPath $ptr) { Remove-Item -LiteralPath $ptr -Force }
 }
+# -SkipPack 复用旧的基础包时，也不要把数据库备份目录 data.before-restore-* 带进站点包
+foreach ($db in @('mysql', 'influxdb')) {
+  $dbDir = Join-Path $OutDir $db
+  if (Test-Path -LiteralPath $dbDir) {
+    Get-ChildItem -LiteralPath $dbDir -Directory -Force -Filter 'data.before-restore-*' | Remove-Item -Recurse -Force
+  }
+}
 
 $ZipPath = Join-Path $ReleaseRoot "$SiteName.zip"
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
