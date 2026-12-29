@@ -28,8 +28,8 @@ const widgetRails = [
     id: 'control',
     label: '控件',
     folders: [
-      { id: 'control-display', name: '显示', types: ['value', 'gauge'] as BuiltinWidgetType[] },
-      { id: 'control-operate', name: '操作', types: ['switch', 'playback', 'log'] as BuiltinWidgetType[] },
+      // 数值、仪表、开关不再从控件库添加；已有工程中的这些图元仍可显示和运行
+      { id: 'control-operate', name: '操作', types: ['playback', 'log'] as BuiltinWidgetType[] },
     ],
   },
   {
@@ -104,7 +104,7 @@ const visibleFolders = computed(() => {
         open: q ? matched.length > 0 : openIds.value.includes(folder.id),
       }
     })
-    .filter((folder) => !q || folder.items.length > 0)
+    .filter((folder) => (rail.id !== 'control' || folder.items.length > 0) && (!q || folder.items.length > 0))
 })
 
 const symbols = computed(() => {
