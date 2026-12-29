@@ -203,9 +203,8 @@ function selectType(type: AnimationLinkType) {
   if (!target.value) return
   if (is3d.value && !isObject3DLinkType(type)) return
   if (hasLink(type)) return
-  const tagId = tags.metas[0]?.tagId
-  if (!tagId) return
-  const link = createAnimationLink(type, tagId)
+  // 点开类型时不再自动填变量表第一个变量：没绑定过的，绑定变量显示空
+  const link = createAnimationLink(type, '')
   if (is3d.value) {
     if (link.type === 'moveH' || link.type === 'moveV' || link.type === 'moveZ') {
       link.outMin = 0
@@ -229,6 +228,22 @@ function selectType(type: AnimationLinkType) {
 
 function ensureLink(): AnimationLink | null {
   return activeLink.value
+}
+
+/** 激活必须绑定变量：没有绑定变量时不能勾上「激活」 */
+function setActiveLinkEnabled(v: boolean | string | number) {
+  const link = activeLink.value
+  if (!link) return
+  const on = Boolean(v)
+  if (on && !link.tagId) return
+  updateActiveLink({ enabled: on })
+}
+
+/** 改绑定变量；清掉变量时同时取消激活 */
+function setActiveLinkTag(v: string | null | undefined) {
+  const tagId = v || ''
+  if (!tagId) updateActiveLink({ tagId: '', enabled: false } as Partial<AnimationLink>)
+  else updateActiveLink({ tagId } as Partial<AnimationLink>)
 }
 
 function updateActiveLink(partial: Partial<AnimationLink>) {
@@ -837,8 +852,10 @@ function outLabel(type: AnimationLinkType): string {
             </span>
             <div class="head-actions">
               <el-checkbox
-                :model-value="activeLink.enabled"
-                @update:model-value="(v: boolean | string | number) => updateActiveLink({ enabled: Boolean(v) })"
+                :model-value="activeLink.enabled && Boolean(activeLink.tagId)"
+                :disabled="!activeLink.tagId"
+                :title="activeLink.tagId ? '' : '先绑定变量才能激活'"
+                @update:model-value="setActiveLinkEnabled"
               >
                 激活
               </el-checkbox>
@@ -851,9 +868,11 @@ function outLabel(type: AnimationLinkType): string {
             <el-select
               size="small"
               filterable
+              clearable
+              placeholder="未绑定"
               popper-class="anim-connection-select-dropdown"
               :model-value="activeLink.tagId"
-              @update:model-value="(v: string) => updateActiveLink({ tagId: v })"
+              @update:model-value="(v: string) => setActiveLinkTag(v)"
             >
               <el-option
                 v-for="item in tags.list"

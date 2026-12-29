@@ -32,6 +32,8 @@ interface LinkDraft {
   tagId: string
   /** 对话框里标记删除，点「应用」才真正删 */
   removed: boolean
+  /** 打开对话框时是否已激活；只有已激活的连接才列出来 */
+  enabled: boolean
 }
 
 /** 对话框里新增的连接草稿，点「应用」时按动画连接对话框同一套默认参数创建 */
@@ -39,6 +41,8 @@ interface NewLinkDraft {
   key: number
   type: AnimationLinkType
   tagId: string
+  /** 该类型已有一条未激活的连接时，记它的下标：应用时改这一条，不再新增一条 */
+  existingIndex?: number
 }
 
 interface RowDraft {
@@ -98,6 +102,7 @@ function buildRows(): RowDraft[] {
         typeLabel: animationLinkTypeLabel(link.type, '2d'),
         type: link.type,
         removed: false,
+        enabled: link.enabled === true,
         originalTagId: link.tagId ?? '',
         tagId: link.tagId ?? '',
       })),
@@ -128,20 +133,23 @@ function optionsFor(tagId: string) {
 function rowChanged(row: RowDraft): boolean {
   if (row.hasText && row.text !== row.originalText) return true
   if (row.added.length) return true
-  return row.links.some((l) => l.removed || l.tagId !== l.originalTagId)
+  return row.links.some((l) => (l.removed && l.enabled) || l.tagId !== l.originalTagId)
 }
 
 let newKey = 0
 
-/** 该组件草稿里仍保留的类型（已有未删 + 新增） */
+/**
+ * 不能再增加的类型：已激活且未删的连接 + 本次新增。
+ * 未激活的已有连接不列出，但同一种类型只能有一条，增加该类型时改为激活那一条。
+ */
 function usedTypes(row: RowDraft): Set<AnimationLinkType> {
   const set = new Set<AnimationLinkType>()
-  for (const l of row.links) if (!l.removed) set.add(l.type)
+  for (const l of row.links) if (!l.removed && l.enabled) set.add(l.type)
   for (const l of row.added) set.add(l.type)
   return set
 }
 
-/** 可增加的类型：2D 动画连接类型里，这个组件还没有的 */
+/** 可增加的类型：2D 动画连接类型里，这个组件还没有已激活连接的 */
 function availableTypes(row: RowDraft) {
   const used = usedTypes(row)
   const out: Array<{ value: AnimationLinkType; label: string }> = []
@@ -158,8 +166,8 @@ function startAdd(row: RowDraft) {
   if (!types.length) return
   row.adding = true
   row.addType = types[0]!.value
-  // 与动画连接对话框新建时一致：默认绑定变量表第一个变量
-  row.addTagId = tags.metas[0]?.tagId ?? ''
+  // 没绑定过的变量显示空，不默认填变量表第一个变量
+  row.addTagId = ''
 }
 
 function cancelAdd(row: RowDraft) {
@@ -169,9 +177,15 @@ function cancelAdd(row: RowDraft) {
 }
 
 function confirmAdd(row: RowDraft) {
-  if (!row.addType || !row.addTagId) return
+  if (!row.addType) return
   if (usedTypes(row).has(row.addType)) return
-  row.added.push({ key: ++newKey, type: row.addType, tagId: row.addTagId })
+  const existing = row.links.find((l) => l.type === row.addType && !l.enabled)
+  row.added.push({
+    key: ++newKey,
+    type: row.addType,
+    tagId: row.addTagId || '',
+    ...(existing ? { existingIndex: existing.index } : {}),
+  })
   cancelAdd(row)
 }
 
@@ -196,6 +210,17 @@ function apply() {
     const next: AnimationLink[] = []
     current.forEach((link, index) => {
       const draft = row.links.find((l) => l.index === index && (!l.id || !link.id || l.id === link.id))
+      const addedHere = row.added.find((a) => a.existingIndex === index)
+      if (addedHere) {
+        // 未激活的已有连接：选了变量就绑定并激活；没选变量则保持原样，不算激活
+        if (!addedHere.tagId) {
+          next.push(link)
+          return
+        }
+        linksChanged = true
+        next.push({ ...link, tagId: addedHere.tagId, enabled: true } as AnimationLink)
+        return
+      }
       if (draft?.removed) {
         // 只删这一行这个组件的这一条
         linksChanged = true
@@ -211,12 +236,19 @@ function apply() {
         return
       }
       linksChanged = true
-      next.push({ ...link, tagId: draft.tagId } as AnimationLink)
+      // 激活必须绑定变量：清掉变量时同时取消激活
+      next.push(
+        (draft.tagId ? { ...link, tagId: draft.tagId } : { ...link, tagId: '', enabled: false }) as AnimationLink,
+      )
     })
     for (const add of row.added) {
+      if (add.existingIndex !== undefined) continue
       // 同一组件同一种动画连接只能有一条
       if (next.some((l) => l.type === add.type)) continue
-      next.push(createAnimationLink(add.type, add.tagId))
+      const created = createAnimationLink(add.type, add.tagId || '')
+      // 选了变量的新增连接写成已激活；没绑定变量的不算激活
+      created.enabled = Boolean(add.tagId)
+      next.push(created)
       linksChanged = true
     }
     if (linksChanged) patch.animationLinks = next
@@ -270,12 +302,15 @@ function apply() {
           />
         </div>
         <div class="batch-tv-links">
-          <div v-if="!row.links.some((l) => !l.removed) && !row.added.length" class="batch-tv-unbound">
+          <div
+            v-if="!row.links.some((l) => !l.removed && l.enabled) && !row.added.length"
+            class="batch-tv-unbound"
+          >
             未绑定
           </div>
           <template v-for="link in row.links" :key="link.index">
             <div
-              v-if="!link.removed"
+              v-if="!link.removed && link.enabled"
               class="batch-tv-link"
               :data-link-index="link.index"
               :data-link-type="link.type"
@@ -285,6 +320,7 @@ function apply() {
                 v-model="link.tagId"
                 size="small"
                 filterable
+                clearable
                 class="batch-tv-link-select"
                 placeholder="选择变量"
               >
@@ -373,7 +409,7 @@ function apply() {
                 size="small"
                 type="primary"
                 class="batch-tv-add-ok"
-                :disabled="!row.addType || !row.addTagId"
+                :disabled="!row.addType"
                 @click="confirmAdd(row)"
               >
                 确定
