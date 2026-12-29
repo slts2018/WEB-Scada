@@ -105,6 +105,8 @@ export const useProjectStore = defineStore('project', () => {
   /** 打开 Flight 风格「动画连接」对话框 */
   const animationConnectionOpen = ref(false)
   const animationConnectionTab = ref<'default' | 'property' | 'event'>('default')
+  /** 打开「批量修改文本和变量」对话框（多选 2D 图元：属性面板按钮 / 画布右键菜单） */
+  const batchTextVariableOpen = ref(false)
   /** 打开 3D「液位」配置对话框 */
   const liquidConfigOpen = ref(false)
   /** 打开 3D「管道流动」配置对话框 */
@@ -1010,6 +1012,12 @@ export const useProjectStore = defineStore('project', () => {
     }
     animationConnectionTab.value = tab
     animationConnectionOpen.value = true
+  }
+
+  /** 只在多选（超过 1 个）时打开，单选或未选不打开 */
+  function openBatchTextVariable() {
+    if (selectedWidgetIds.value.length < 2) return
+    batchTextVariableOpen.value = true
   }
 
   function closeAnimationConnection() {
@@ -3078,6 +3086,8 @@ log('script ready · ' + (context.trigger || 'try'))
     gridVisible,
     animationConnectionOpen,
     animationConnectionTab,
+    batchTextVariableOpen,
+    openBatchTextVariable,
     liquidConfigOpen,
     flowConfigOpen,
     spinConfigOpen,

@@ -43,6 +43,7 @@ import AlarmHistorySearchBar from '@/components/runtime/AlarmHistorySearchBar.vu
 import TrendHistoryToolbar from '@/components/runtime/TrendHistoryToolbar.vue'
 import AlarmHistoryPager from '@/components/runtime/AlarmHistoryPager.vue'
 import { ElMessage } from 'element-plus'
+import BatchTextVariableDialog from '@/components/designer/BatchTextVariableDialog.vue'
 import { scadaPrompt } from '@/shared/ui/scadaMessageBox'
 
 const RULER = 24
@@ -1248,6 +1249,9 @@ function ctxAction(action: string) {
     case 'animation':
       if (ids.length) project.openAnimationConnection()
       break
+    case 'batchTextVariable':
+      project.openBatchTextVariable()
+      break
   }
 }
 
@@ -1497,6 +1501,14 @@ defineExpose({ fitView, zoomBy, zoomExact, toggleHand, handMode })
       >
         动画连接
       </button>
+      <button
+        type="button"
+        :disabled="project.selectedWidgetIds.length < 2"
+        title="多选 2D 组件后可用"
+        @click="ctxAction('batchTextVariable')"
+      >
+        批量修改文本和变量
+      </button>
       <hr />
       <button type="button" @click="ctxAction('copy')">复制</button>
       <button type="button" @click="ctxAction('cut')">剪切</button>
@@ -1530,6 +1542,7 @@ defineExpose({ fitView, zoomBy, zoomExact, toggleHand, handMode })
       <span>{{ drawHint }}</span>
     </div>
   </div>
+  <BatchTextVariableDialog v-model="project.batchTextVariableOpen" />
 </template>
 
 <style scoped>
