@@ -73,7 +73,8 @@ const rails = [
 type RailId = (typeof rails)[number]['id']
 
 const active = ref<RailId>('shape')
-const openIds = ref<string[]>(['shape-basic'])
+// 默认展开所有分组，只记录用户手动收起的分组
+const closedIds = ref<string[]>([])
 
 const byType = new Map(BUILTIN_WIDGETS.map((item) => [item.type, item]))
 
@@ -103,7 +104,7 @@ const visibleFolders = computed(() => {
       return {
         ...folder,
         items: matched,
-        open: q ? matched.length > 0 : openIds.value.includes(folder.id),
+        open: q ? matched.length > 0 : !closedIds.value.includes(folder.id),
       }
     })
     .filter((folder) => folder.types.length > 0 && (rail.id !== 'control' || folder.items.length > 0) && (!q || folder.items.length > 0))
@@ -126,7 +127,7 @@ const echartFolders = computed(() => {
       id,
       name: folder,
       items: matched,
-      open: q ? matched.length > 0 : openIds.value.includes(id),
+      open: q ? matched.length > 0 : !closedIds.value.includes(id),
     }
   }).filter((folder) => !q || folder.items.length > 0)
 })
@@ -154,21 +155,17 @@ const materialFolders = computed(() => {
       id,
       name: category,
       items,
-      open: q ? items.length > 0 : openIds.value.includes(id),
+      open: q ? items.length > 0 : !closedIds.value.includes(id),
     }
   })
 })
 
 function selectRail(id: RailId) {
   active.value = id
-  const rail = widgetRails.find((item) => item.id === id)
-  if (rail && rail.folders.length && !rail.folders.some((folder) => openIds.value.includes(folder.id))) {
-    openIds.value = [rail.folders[0]!.id]
-  }
 }
 
 function toggleFolder(id: string) {
-  openIds.value = openIds.value.includes(id) ? openIds.value.filter((item) => item !== id) : [...openIds.value, id]
+  closedIds.value = closedIds.value.includes(id) ? closedIds.value.filter((item) => item !== id) : [...closedIds.value, id]
 }
 
 function add(type: BuiltinWidgetType) {
