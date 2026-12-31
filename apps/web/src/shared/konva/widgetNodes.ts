@@ -1,4 +1,5 @@
 import Konva from 'konva'
+import { buildOutlineShape, isOutlineShapeType } from './outlineShapes'
 import {
   curveSamples,
   curveTimes,
@@ -2181,6 +2182,21 @@ function buildShape(widget: Widget2D): Konva.Shape | Konva.Group {
       }
       return g
     }
+    case 'square':
+    case 'triangle':
+    case 'diamond':
+    case 'pentagon':
+    case 'hexagon':
+    case 'star':
+    case 'arrowLeft':
+    case 'arrowRight':
+    case 'arrowBoth':
+    case 'cloud':
+    case 'callout':
+    case 'document':
+    case 'cube':
+    case 'person':
+      return buildOutlineShape(widget, width, height, opacity)
     case 'rect':
     case 'roundRect':
     default: {
@@ -2842,6 +2858,12 @@ export function readTransformFromNode(group: Konva.Group): Widget2D['transform']
     const fit = measureTextFrame(label?.text() || '', label?.fontSize() || 20)
     width = Math.max(4, (box?.width() ?? 0) * scaleX, fit.width)
     height = Math.max(4, (box?.height() ?? 0) * scaleY, fit.height)
+  } else if (isOutlineShapeType(type) && shape) {
+    // 线框形状：用创建时记下的宽高，避免描边把包围盒撑大后每次缩放都变大
+    const bw = Number(shape.getAttr('boxWidth'))
+    const bh = Number(shape.getAttr('boxHeight'))
+    width = Math.max(4, (Number.isFinite(bw) && bw > 0 ? bw : width) * scaleX)
+    height = Math.max(4, (Number.isFinite(bh) && bh > 0 ? bh : height) * scaleY)
   } else if (shape instanceof Konva.Text || shape instanceof Konva.Rect) {
     width = Math.max(4, shape.width() * scaleX)
     height = Math.max(4, shape.height() * scaleY)

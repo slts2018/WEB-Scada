@@ -4,6 +4,20 @@ export type BuiltinWidgetType =
   | 'rect'
   | 'roundRect'
   | 'circle'
+  | 'square'
+  | 'triangle'
+  | 'diamond'
+  | 'pentagon'
+  | 'hexagon'
+  | 'star'
+  | 'arrowLeft'
+  | 'arrowRight'
+  | 'arrowBoth'
+  | 'cloud'
+  | 'callout'
+  | 'document'
+  | 'cube'
+  | 'person'
   | 'line'
   | 'polyline'
   | 'polygon'
@@ -56,9 +70,23 @@ export function isRetiredBuiltinWidgetType(type: string): type is RetiredBuiltin
 }
 
 export const BUILTIN_WIDGETS: WidgetPaletteItem[] = [
+  { type: 'square', label: '正方形', description: '正方形线框', group: 'basic' },
   { type: 'rect', label: '矩形', description: '基础矩形', group: 'basic' },
   { type: 'roundRect', label: '圆角矩形', description: '圆角矩形（对齐 Flight）', group: 'basic' },
   { type: 'circle', label: '圆形', description: '椭圆/圆', group: 'basic' },
+  { type: 'triangle', label: '三角形', description: '三角形线框', group: 'basic' },
+  { type: 'diamond', label: '菱形', description: '菱形线框', group: 'basic' },
+  { type: 'pentagon', label: '五边形', description: '五边形线框', group: 'basic' },
+  { type: 'hexagon', label: '六边形', description: '六边形线框', group: 'basic' },
+  { type: 'star', label: '五角星', description: '五角星线框', group: 'basic' },
+  { type: 'arrowLeft', label: '左箭头', description: '左箭头线框', group: 'basic' },
+  { type: 'arrowRight', label: '右箭头', description: '右箭头线框', group: 'basic' },
+  { type: 'arrowBoth', label: '双向箭头', description: '双向箭头线框', group: 'basic' },
+  { type: 'cloud', label: '云', description: '云形线框', group: 'basic' },
+  { type: 'callout', label: '消息框', description: '消息框线框', group: 'basic' },
+  { type: 'document', label: '文件', description: '文件线框', group: 'basic' },
+  { type: 'cube', label: '立方体', description: '立方体线框', group: 'basic' },
+  { type: 'person', label: '人', description: '人形线框', group: 'basic' },
   { type: 'line', label: '直线', description: '线段', group: 'basic' },
   { type: 'polyline', label: '折线', description: '多段折线（单击加点）', group: 'basic' },
   { type: 'polygon', label: '多边形', description: '封闭多边形（单击加点）', group: 'basic' },
@@ -105,6 +133,90 @@ const DEFAULTS: Record<BuiltinWidgetType, WidgetDefaults> = {
     name: '圆形',
     transform: { x: 140, y: 140, width: 100, height: 100, rotation: 0, scaleX: 1, scaleY: 1 },
     style: { fill: '#22c55e', stroke: '#86efac', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  square: {
+    name: '正方形',
+    transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  triangle: {
+    name: '三角形',
+    transform: { x: 100, y: 100, width: 110, height: 96, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  diamond: {
+    name: '菱形',
+    transform: { x: 100, y: 100, width: 110, height: 90, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  pentagon: {
+    name: '五边形',
+    transform: { x: 100, y: 100, width: 100, height: 96, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  hexagon: {
+    name: '六边形',
+    transform: { x: 100, y: 100, width: 110, height: 96, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  star: {
+    name: '五角星',
+    transform: { x: 100, y: 100, width: 100, height: 96, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  arrowLeft: {
+    name: '左箭头',
+    transform: { x: 100, y: 100, width: 120, height: 80, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  arrowRight: {
+    name: '右箭头',
+    transform: { x: 100, y: 100, width: 120, height: 80, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  arrowBoth: {
+    name: '双向箭头',
+    transform: { x: 100, y: 100, width: 130, height: 80, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  cloud: {
+    name: '云',
+    transform: { x: 100, y: 100, width: 130, height: 90, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  callout: {
+    name: '消息框',
+    transform: { x: 100, y: 100, width: 130, height: 96, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  document: {
+    name: '文件',
+    transform: { x: 100, y: 100, width: 90, height: 116, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  cube: {
+    name: '立方体',
+    transform: { x: 100, y: 100, width: 110, height: 100, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
+    props: {},
+  },
+  person: {
+    name: '人',
+    transform: { x: 100, y: 100, width: 90, height: 110, rotation: 0, scaleX: 1, scaleY: 1 },
+    style: { fill: 'transparent', stroke: '#e2e8f0', strokeWidth: 2, opacity: 1 },
     props: {},
   },
   line: {

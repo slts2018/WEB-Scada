@@ -58,7 +58,7 @@ const widgetRails = [
     id: 'shape',
     label: '图形',
     folders: [
-      { id: 'shape-basic', name: '基本图形', types: ['rect', 'roundRect', 'circle'] as BuiltinWidgetType[] },
+      { id: 'shape-basic', name: '基本图形', types: ['square', 'rect', 'roundRect', 'circle', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star', 'arrowLeft', 'arrowRight', 'arrowBoth', 'cloud', 'callout', 'document', 'cube', 'person'] as BuiltinWidgetType[] },
       { id: 'shape-line', name: '线条', types: ['line', 'polyline', 'polygon'] as BuiltinWidgetType[] },
       { id: 'shape-text', name: '文字', types: ['text', 'button'] as BuiltinWidgetType[] },
     ],
@@ -693,6 +693,105 @@ async function onFileChange(e: Event) {
 
 .icon[data-type='pump'] {
   background: #0ea5e9;
+}
+
+/* 基本图形新增线框形状：控件库缩略图也画成线框 */
+.icon[data-type='square'] {
+  width: 28px;
+  height: 28px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Crect%20x%3D%275%27%20y%3D%275%27%20width%3D%2722%27%20height%3D%2722%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='triangle'] {
+  width: 28px;
+  height: 28px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M16%204%20L29%2028%20L3%2028%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='diamond'] {
+  width: 28px;
+  height: 28px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M16%203%20L29%2016%20L16%2029%20L3%2016%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='pentagon'] {
+  width: 28px;
+  height: 28px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M16%203%20L29.3%2012.7%20L24.2%2028.3%20L7.8%2028.3%20L2.7%2012.7%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='hexagon'] {
+  width: 28px;
+  height: 28px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M9%204%20L23%204%20L30%2016%20L23%2028%20L9%2028%20L2%2016%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='star'] {
+  width: 28px;
+  height: 28px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M16%203%20L19.1%2012.2%20L28.8%2012.2%20L21%2017.9%20L23.9%2027.1%20L16%2021.4%20L8.1%2027.1%20L11%2017.9%20L3.2%2012.2%20L12.9%2012.2%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='arrowLeft'] {
+  width: 32px;
+  height: 24px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M29%2011%20L14%2011%20L14%204%20L3%2016%20L14%2028%20L14%2021%20L29%2021%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='arrowRight'] {
+  width: 32px;
+  height: 24px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M3%2011%20L18%2011%20L18%204%20L29%2016%20L18%2028%20L18%2021%20L3%2021%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='arrowBoth'] {
+  width: 32px;
+  height: 24px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M3%2016%20L11%205%20L11%2011%20L21%2011%20L21%205%20L29%2016%20L21%2027%20L21%2021%20L11%2021%20L11%2027%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='cloud'] {
+  width: 32px;
+  height: 24px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M9%2026%20C4.5%2026%202%2023%202.6%2019.4%20C3%2016.8%205%2015%207.6%2014.8%20C7.8%209.6%2012.6%206.4%2016.6%209%20C19.4%206.2%2025%207.6%2025.2%2012.4%20C29%2012.4%2030.8%2015.6%2030%2019.4%20C29.4%2023.4%2026.6%2026%2023%2026%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='callout'] {
+  width: 32px;
+  height: 24px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M6%204%20H26%20Q29%204%2029%207%20V18%20Q29%2021%2026%2021%20H14%20L7%2028%20L9%2021%20H6%20Q3%2021%203%2018%20V7%20Q3%204%206%204%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='document'] {
+  width: 24px;
+  height: 28px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M7%203%20H20%20L26%209%20V29%20H7%20Z%27%2F%3E%3Cpath%20d%3D%27M20%203%20V9%20H26%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='cube'] {
+  width: 28px;
+  height: 28px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M4%2010%20L12%204%20H28%20V22%20L20%2028%20H4%20Z%27%2F%3E%3Cpath%20d%3D%27M4%2010%20H20%20V28%20M20%2010%20L28%204%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+.icon[data-type='person'] {
+  width: 24px;
+  height: 28px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Ccircle%20cx%3D%2716%27%20cy%3D%278%27%20r%3D%275%27%2F%3E%3Cpath%20d%3D%27M4%2029%20C4%2021%209%2017.5%2016%2017.5%20C23%2017.5%2028%2021%2028%2029%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
 }
 
 .icon[data-type='line'],
