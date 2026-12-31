@@ -227,14 +227,11 @@ export function outlineGeometry(type: OutlineShapeType, x: number, y: number, w:
         ' A' + f(hr) + ' ' + f(hr) + ' 0 1 0 ' + f(cx + hr) + ' ' + f(cy) +
         ' A' + f(hr) + ' ' + f(hr) + ' 0 1 0 ' + f(cx - hr) + ' ' + f(cy) +
         ' Z'
-      const top = y + hr * 2 + h * 0.06
-      const body = [
-        'M' + f(x) + ' ' + f(y + h),
-        'C' + f(x) + ' ' + f(top + (y + h - top) * 0.25) + ' ' + f(X(0.2)) + ' ' + f(top) + ' ' + f(cx) + ' ' + f(top),
-        'C' + f(X(0.8)) + ' ' + f(top) + ' ' + f(x + w) + ' ' + f(top + (y + h - top) * 0.25) + ' ' + f(x + w) + ' ' + f(y + h),
-        'Z',
-      ].join(' ')
-      return { closed: [head, body], open: [] }
+      // 火柴人：身体竖线、两臂向两侧伸出、两腿向下分开
+      const body = polylinePath([{ x: cx, y: y + hr * 2 }, P(0.5, 0.65)])
+      const arms = polylinePath([P(0, 0.42), P(1, 0.42)])
+      const legs = polylinePath([P(0.15, 1), P(0.5, 0.65), P(0.85, 1)])
+      return { closed: [head], open: [body, arms, legs] }
     }
   }
 }

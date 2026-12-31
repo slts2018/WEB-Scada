@@ -791,7 +791,7 @@ async function onFileChange(e: Event) {
   width: 24px;
   height: 28px;
   border-radius: 0;
-  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Ccircle%20cx%3D%2716%27%20cy%3D%278%27%20r%3D%275%27%2F%3E%3Cpath%20d%3D%27M4%2029%20C4%2021%209%2017.5%2016%2017.5%20C23%2017.5%2028%2021%2028%2029%20Z%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%20fill%3D%27none%27%20stroke%3D%27%23dbe4f0%27%20stroke-width%3D%272%27%20stroke-linejoin%3D%27round%27%20stroke-linecap%3D%27round%27%3E%3Ccircle%20cx%3D%2716%27%20cy%3D%277%27%20r%3D%274%27%2F%3E%3Cpath%20d%3D%27M16%2011%20V20%20M5%2015%20H27%20M9%2029%20L16%2020%20L23%2029%27%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
 }
 
 .icon[data-type='line'],
