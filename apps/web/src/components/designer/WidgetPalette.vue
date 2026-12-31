@@ -30,6 +30,7 @@ const widgetRails = [
     folders: [
       // 数值、仪表、开关不再从控件库添加；已有工程中的这些图元仍可显示和运行
       { id: 'control-operate', name: '操作', types: ['playback', 'log'] as BuiltinWidgetType[] },
+      { id: 'control-screen', name: '画面', types: ['image', 'scene3d'] as BuiltinWidgetType[] },
     ],
   },
   {
@@ -50,7 +51,8 @@ const widgetRails = [
   {
     id: 'media',
     label: '素材',
-    folders: [{ id: 'media-all', name: '画面', types: ['image', 'scene3d'] as BuiltinWidgetType[] }],
+    // 图片、三维画面已移到「控件 → 画面」；素材库图片仍由 MATERIAL_CATALOG 显示
+    folders: [],
   },
   {
     id: 'shape',
@@ -104,7 +106,7 @@ const visibleFolders = computed(() => {
         open: q ? matched.length > 0 : openIds.value.includes(folder.id),
       }
     })
-    .filter((folder) => (rail.id !== 'control' || folder.items.length > 0) && (!q || folder.items.length > 0))
+    .filter((folder) => folder.types.length > 0 && (rail.id !== 'control' || folder.items.length > 0) && (!q || folder.items.length > 0))
 })
 
 const symbols = computed(() => {
@@ -160,8 +162,8 @@ const materialFolders = computed(() => {
 function selectRail(id: RailId) {
   active.value = id
   const rail = widgetRails.find((item) => item.id === id)
-  if (rail && !rail.folders.some((folder) => openIds.value.includes(folder.id))) {
-    openIds.value = [rail.folders[0].id]
+  if (rail && rail.folders.length && !rail.folders.some((folder) => openIds.value.includes(folder.id))) {
+    openIds.value = [rail.folders[0]!.id]
   }
 }
 
