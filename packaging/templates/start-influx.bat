@@ -20,8 +20,18 @@ if errorlevel 1 (
   echo [WARN] embedded InfluxDB start failed — history may be unavailable
   endlocal & exit /b 0
 )
+REM port from runtime-port.txt if present
+set "SCADA_INFLUX_PORT_FILE="
+if defined SCADA_INFLUX_HOME if exist "%SCADA_INFLUX_HOME%\runtime-port.txt" set "SCADA_INFLUX_PORT_FILE=%SCADA_INFLUX_HOME%\runtime-port.txt"
+if not defined SCADA_INFLUX_PORT_FILE if exist "%LOCALAPPDATA%\WebScada\influxdb\runtime-port.txt" set "SCADA_INFLUX_PORT_FILE=%LOCALAPPDATA%\WebScada\influxdb\runtime-port.txt"
+if not defined SCADA_INFLUX_PORT_FILE if exist "%~dp0influxdb\runtime-port.txt" set "SCADA_INFLUX_PORT_FILE=%~dp0influxdb\runtime-port.txt"
+set "SCADA_INFLUX_PORT_VAL=8087"
+if defined SCADA_INFLUX_PORT_FILE (
+  set /p SCADA_INFLUX_PORT_VAL=<"%SCADA_INFLUX_PORT_FILE%"
+)
+for /f "tokens=* delims= " %%i in ("%SCADA_INFLUX_PORT_VAL%") do set "SCADA_INFLUX_PORT_VAL=%%i"
 endlocal & (
-  set "INFLUX_URL=http://127.0.0.1:8087"
+  set "INFLUX_URL=http://127.0.0.1:%SCADA_INFLUX_PORT_VAL%"
   set "INFLUX_TOKEN=web-scada-dev-token"
   set "INFLUX_ORG=web-scada"
   set "INFLUX_BUCKET=tags"

@@ -116,11 +116,27 @@ set "SCADA_WEB_ROOT=%~dp0public"
 set "PORT=%SCADA_PORT%"
 set "HOST=0.0.0.0"
 if not defined MYSQL_HOST set "MYSQL_HOST=127.0.0.1"
-if not defined MYSQL_PORT set "MYSQL_PORT=3306"
+if not defined MYSQL_PORT (
+  if exist "%LOCALAPPDATA%\WebScada\mysql\runtime-port.txt" (
+    set /p MYSQL_PORT=<"%LOCALAPPDATA%\WebScada\mysql\runtime-port.txt"
+  ) else if exist "%~dp0mysql\runtime-port.txt" (
+    set /p MYSQL_PORT=<"%~dp0mysql\runtime-port.txt"
+  ) else (
+    set "MYSQL_PORT=3306"
+  )
+)
 if not defined MYSQL_USER set "MYSQL_USER=root"
 if not defined MYSQL_PASSWORD set "MYSQL_PASSWORD=root"
 if not defined MYSQL_DATABASE set "MYSQL_DATABASE=web_scada"
-if not defined INFLUX_URL set "INFLUX_URL=http://127.0.0.1:8087"
+if not defined INFLUX_URL (
+  set "SCADA_INFLUX_PORT_VAL=8087"
+  if exist "%LOCALAPPDATA%\WebScada\influxdb\runtime-port.txt" (
+    set /p SCADA_INFLUX_PORT_VAL=<"%LOCALAPPDATA%\WebScada\influxdb\runtime-port.txt"
+  ) else if exist "%~dp0influxdb\runtime-port.txt" (
+    set /p SCADA_INFLUX_PORT_VAL=<"%~dp0influxdb\runtime-port.txt"
+  )
+  set "INFLUX_URL=http://127.0.0.1:%SCADA_INFLUX_PORT_VAL%"
+)
 if not defined INFLUX_TOKEN set "INFLUX_TOKEN=web-scada-dev-token"
 if not defined INFLUX_ORG set "INFLUX_ORG=web-scada"
 if not defined INFLUX_BUCKET set "INFLUX_BUCKET=tags"

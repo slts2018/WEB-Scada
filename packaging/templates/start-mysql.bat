@@ -24,10 +24,19 @@ if errorlevel 1 (
   echo [WARN] embedded MySQL start failed — server may fall back to file storage
   endlocal & exit /b 0
 )
-REM Export for parent cmd when called with call
+REM Export for parent cmd when called with call (port from runtime-port.txt if present)
+set "SCADA_MYSQL_PORT_FILE="
+if defined SCADA_MYSQL_HOME if exist "%SCADA_MYSQL_HOME%\runtime-port.txt" set "SCADA_MYSQL_PORT_FILE=%SCADA_MYSQL_HOME%\runtime-port.txt"
+if not defined SCADA_MYSQL_PORT_FILE if exist "%LOCALAPPDATA%\WebScada\mysql\runtime-port.txt" set "SCADA_MYSQL_PORT_FILE=%LOCALAPPDATA%\WebScada\mysql\runtime-port.txt"
+if not defined SCADA_MYSQL_PORT_FILE if exist "%~dp0mysql\runtime-port.txt" set "SCADA_MYSQL_PORT_FILE=%~dp0mysql\runtime-port.txt"
+set "SCADA_MYSQL_PORT_VAL=3306"
+if defined SCADA_MYSQL_PORT_FILE (
+  set /p SCADA_MYSQL_PORT_VAL=<"%SCADA_MYSQL_PORT_FILE%"
+)
+for /f "tokens=* delims= " %%i in ("%SCADA_MYSQL_PORT_VAL%") do set "SCADA_MYSQL_PORT_VAL=%%i"
 endlocal & (
   set "MYSQL_HOST=127.0.0.1"
-  set "MYSQL_PORT=3306"
+  set "MYSQL_PORT=%SCADA_MYSQL_PORT_VAL%"
   set "MYSQL_USER=root"
   set "MYSQL_PASSWORD=root"
   set "MYSQL_DATABASE=web_scada"

@@ -9,7 +9,8 @@ param(
   [ValidateSet('Ensure', 'Start', 'Stop', 'Status', 'Env')]
   [string]$Action = 'Start',
   [string]$HomeDir = '',
-  # 8087 avoids clash with other local Influx (e.g. iSPower on 8086)
+  # 默认 8087，避开其他本机 Influx（如 iSPower 的 8086）
+  # 端口被别的软件占用时改用空闲端口，写入 runtime-port.txt；下次启动先读该文件
   [int]$Port = 8087,
   [string]$Org = 'web-scada',
   [string]$Bucket = 'tags',
@@ -55,6 +56,89 @@ function Get-InfluxdPids([string]$InstallDir) {
       Where-Object { $_.CommandLine -and ($_.CommandLine -like "*$norm*") } |
       Select-Object -ExpandProperty ProcessId
   )
+}
+
+
+function Get-RuntimePortPath([string]$InstallDir) {
+  return Join-Path $InstallDir 'runtime-port.txt'
+}
+
+function Read-RuntimePort([string]$InstallDir) {
+  $path = Get-RuntimePortPath $InstallDir
+  if (-not (Test-Path $path)) { return $null }
+  $raw = (Get-Content $path -Raw -Encoding UTF8)
+  if ($raw) { $raw = $raw.Trim().TrimStart([char]0xFEFF) }
+  $n = 0
+  if ([int]::TryParse($raw, [ref]$n) -and $n -gt 0 -and $n -lt 65536) { return $n }
+  return $null
+}
+
+function Write-RuntimePort([string]$InstallDir, [int]$PortNum) {
+  Set-Content -Path (Get-RuntimePortPath $InstallDir) -Value "$PortNum" -Encoding ASCII
+}
+
+function Get-ListeningPid([int]$p) {
+  try {
+    $conn = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue |
+      Select-Object -First 1
+    if ($conn -and $conn.OwningProcess) { return [int]$conn.OwningProcess }
+  } catch {}
+  return $null
+}
+
+# 端口上的监听进程是否属于本安装目录下的 influxd（不能只看端口开着）
+function Test-OwnInfluxPort([string]$InstallDir, [int]$PortNum) {
+  if (-not (Test-PortOpen $PortNum)) { return $false }
+  $own = @(Get-InfluxdPids $InstallDir)
+  if (-not $own.Count) { return $false }
+  $listener = Get-ListeningPid $PortNum
+  if ($listener -and ($own -contains $listener)) { return $true }
+  if (-not $listener -and $own.Count -gt 0) { return $true }
+  return $false
+}
+
+function Read-PortFromInfluxProcess([string]$InstallDir) {
+  $norm = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+  $proc = Get-CimInstance Win32_Process -Filter "name='influxd.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and ($_.CommandLine -like "*$norm*") } |
+    Select-Object -First 1
+  if ($proc -and $proc.CommandLine -match 'http-bind-address=[^:\s]*:(\d+)') {
+    return [int]$Matches[1]
+  }
+  return $null
+}
+
+function Find-FreePort([int]$StartPort, [int]$MaxTries = 50) {
+  $p = $StartPort
+  for ($i = 0; $i -lt $MaxTries; $i++) {
+    if (-not (Test-PortOpen $p)) { return $p }
+    $p++
+  }
+  throw "no free port in range $StartPort..$($StartPort + $MaxTries - 1)"
+}
+
+# 先读记下的端口，再默认端口；被占用且不是自己的库则换下一个空闲端口
+function Resolve-InfluxPort([string]$InstallDir, [int]$DefaultPort) {
+  $preferred = $null
+  if ($env:SCADA_INFLUX_PORT) {
+    $n = 0
+    if ([int]::TryParse("$($env:SCADA_INFLUX_PORT)".Trim(), [ref]$n) -and $n -gt 0) {
+      $preferred = $n
+    }
+  }
+  if (-not $preferred) { $preferred = Read-RuntimePort $InstallDir }
+  if (-not $preferred) { $preferred = $DefaultPort }
+
+  if (-not (Test-PortOpen $preferred)) {
+    return $preferred
+  }
+  if (Test-OwnInfluxPort $InstallDir $preferred) {
+    return $preferred
+  }
+  Write-Host "==> port $preferred is in use by another process; picking next free port"
+  $next = Find-FreePort ($preferred + 1)
+  Write-Host "==> will use InfluxDB port $next (was $preferred)"
+  return $next
 }
 
 function Find-Influxd([string]$InstallDir) {
@@ -179,7 +263,7 @@ function Ensure-InfluxDB {
     $found = Get-ChildItem $extract -Recurse -Filter 'influxd.exe' | Select-Object -First 1
     if (-not $found) { throw 'influxd.exe not found in zip' }
     $srcDir = $found.Directory.FullName
-    Get-ChildItem $InstallDir -Force | Where-Object { $_.Name -ne 'data' } |
+    Get-ChildItem $InstallDir -Force | Where-Object { $_.Name -notin @('data', 'storage-data-dir.txt', 'runtime-port.txt') } |
       Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     Copy-Item -Path (Join-Path $srcDir '*') -Destination $InstallDir -Recurse -Force
     Remove-Item $extract -Recurse -Force -ErrorAction SilentlyContinue
@@ -190,21 +274,45 @@ function Ensure-InfluxDB {
 
   $bolt = Join-Path $dataDir 'influxd.bolt'
   $engine = Join-Path $dataDir 'engine'
-  $url = "http://127.0.0.1:$PortNum"
   $setupFlag = Join-Path $dataDir '.setup-done'
 
-  if (-not (Test-PortOpen $PortNum)) {
-    Write-Host "==> start influxd :$PortNum"
-    # Avoid Start-Process -RedirectStandard* (parent waits until daemon exits).
-    $argLine = "--bolt-path=`"$bolt`" --engine-path=`"$engine`" --http-bind-address=127.0.0.1:$PortNum --log-level=error"
-    Start-Process -FilePath $daemon -ArgumentList $argLine -WorkingDirectory $InstallDir -WindowStyle Hidden | Out-Null
-    $deadline = (Get-Date).AddSeconds(90)
-    while (-not (Test-PortOpen $PortNum)) {
-      if ((Get-Date) -gt $deadline) { throw "influxd did not listen on $PortNum within 90s" }
-      Start-Sleep -Milliseconds 500
+  # 本安装的 influxd 已在跑：沿用其实际端口
+  $ownPids = @(Get-InfluxdPids $InstallDir)
+  if ($ownPids.Count -gt 0) {
+    $runningPort = Read-PortFromInfluxProcess $InstallDir
+    if (-not $runningPort) { $runningPort = Read-RuntimePort $InstallDir }
+    if (-not $runningPort) { $runningPort = $PortNum }
+    if (-not (Test-OwnInfluxPort $InstallDir $runningPort)) {
+      $found = $null
+      foreach ($tryPort in (@($runningPort, $PortNum) + (8087..8100))) {
+        if (Test-OwnInfluxPort $InstallDir $tryPort) { $found = $tryPort; break }
+      }
+      if ($found) { $runningPort = $found }
     }
+    Write-Host "==> own influxd already running (PID $($ownPids -join ',')) on :$runningPort"
+    Write-RuntimePort $InstallDir $runningPort
+    $script:__influxActualPort = $runningPort
+    $url = "http://127.0.0.1:$runningPort"
   } else {
-    Write-Host "==> already listening :$PortNum"
+    $actualPort = Resolve-InfluxPort -InstallDir $InstallDir -DefaultPort $PortNum
+    $script:__influxActualPort = $actualPort
+    $url = "http://127.0.0.1:$actualPort"
+
+    if (-not (Test-PortOpen $actualPort)) {
+      Write-Host "==> start influxd :$actualPort"
+      # Avoid Start-Process -RedirectStandard* (parent waits until daemon exits).
+      $argLine = "--bolt-path=`"$bolt`" --engine-path=`"$engine`" --http-bind-address=127.0.0.1:$actualPort --log-level=error"
+      Start-Process -FilePath $daemon -ArgumentList $argLine -WorkingDirectory $InstallDir -WindowStyle Hidden | Out-Null
+      $deadline = (Get-Date).AddSeconds(90)
+      while (-not (Test-PortOpen $actualPort)) {
+        if ((Get-Date) -gt $deadline) { throw "influxd did not listen on $actualPort within 90s" }
+        Start-Sleep -Milliseconds 500
+      }
+    } elseif (Test-OwnInfluxPort $InstallDir $actualPort) {
+      Write-Host "==> already listening (own) :$actualPort"
+    } else {
+      throw "port $actualPort became occupied by another process before influxd start"
+    }
   }
 
   $needSetup = -not (Test-Path $setupFlag)
@@ -230,7 +338,13 @@ function Ensure-InfluxDB {
     }
   }
 
+  $finalPort = $script:__influxActualPort
+  if (-not $finalPort) {
+    if ($url -match ':(\d+)$') { $finalPort = [int]$Matches[1] } else { $finalPort = $PortNum }
+  }
+  Write-RuntimePort $InstallDir $finalPort
   Write-Host "OK InfluxDB dir=$InstallDir url=$url org=$OrgName bucket=$BucketName"
+  return $finalPort
 }
 
 function Stop-InfluxInstance([string]$InstallDir) {
@@ -243,12 +357,16 @@ function Stop-InfluxInstance([string]$InstallDir) {
 }
 
 function Show-InfluxStatus([string]$InstallDir, [int]$PortNum) {
+  $remembered = Read-RuntimePort $InstallDir
+  $effective = if ($remembered) { $remembered } else { $PortNum }
   [pscustomobject]@{
-    installDir = $InstallDir
-    influxd    = [bool](Find-Influxd $InstallDir)
-    portOpen   = (Test-PortOpen $PortNum)
-    port       = $PortNum
-    pids       = ((Get-InfluxdPids $InstallDir) -join ',')
+    installDir     = $InstallDir
+    influxd        = [bool](Find-Influxd $InstallDir)
+    portOpen       = (Test-PortOpen $effective)
+    port           = $effective
+    rememberedPort = $remembered
+    ownPort        = (Test-OwnInfluxPort $InstallDir $effective)
+    pids           = ((Get-InfluxdPids $InstallDir) -join ',')
   } | Format-List
 }
 
@@ -275,13 +393,15 @@ $installDir = [IO.Path]::GetFullPath($installDir)
 
 switch ($Action) {
   { $_ -in 'Ensure', 'Start' } {
-    Ensure-InfluxDB -InstallDir $installDir -PortNum $Port -OrgName $Org -BucketName $Bucket `
+    $actual = Ensure-InfluxDB -InstallDir $installDir -PortNum $Port -OrgName $Org -BucketName $Bucket `
       -User $Username -Pass $Password -Tok $Token -Ver $Version
-    Set-ScadaInfluxEnv -PortNum $Port -OrgName $Org -BucketName $Bucket -Tok $Token -InstallDir $installDir
+    Set-ScadaInfluxEnv -PortNum $actual -OrgName $Org -BucketName $Bucket -Tok $Token -InstallDir $installDir
   }
   'Stop' { Stop-InfluxInstance -InstallDir $installDir }
   'Status' { Show-InfluxStatus -InstallDir $installDir -PortNum $Port }
   'Env' {
-    Set-ScadaInfluxEnv -PortNum $Port -OrgName $Org -BucketName $Bucket -Tok $Token -InstallDir $installDir
+    $p = Read-RuntimePort $installDir
+    if (-not $p) { $p = $Port }
+    Set-ScadaInfluxEnv -PortNum $p -OrgName $Org -BucketName $Bucket -Tok $Token -InstallDir $installDir
   }
 }
